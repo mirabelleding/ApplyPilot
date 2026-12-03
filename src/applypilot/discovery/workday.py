@@ -52,8 +52,8 @@ def _load_location_filter(search_cfg: dict | None = None):
 
 def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> bool:
     """Check if a job location passes the user's location filter."""
-    if not location:
-        return True
+    if not location or not location.strip():
+        return False
 
     loc = location.lower()
 
