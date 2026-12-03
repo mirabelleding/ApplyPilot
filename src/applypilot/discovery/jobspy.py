@@ -97,9 +97,9 @@ def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> 
 
     loc = location.lower()
 
-    # Remote jobs always OK
-    if any(r in loc for r in ("remote", "anywhere", "work from home", "wfh", "distributed")):
-        return True
+    # # Remote jobs always OK
+    # if any(r in loc for r in ("remote", "anywhere", "work from home", "wfh", "distributed")):
+    #     return True
 
     # Reject non-remote matches
     for r in reject:

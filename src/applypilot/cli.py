@@ -10,7 +10,9 @@ from rich.console import Console
 from rich.table import Table
 
 from applypilot import __version__
+from applypilot import config
 from applypilot.agent import get_agent_backend, codex_login_ok
+
 
 logging.basicConfig(
     level=logging.INFO,
@@ -205,7 +207,7 @@ def apply(
         raise typer.Exit(code=1)
 
     # Check 3: Tailored resumes exist (skip for --gen with --url)
-    if not (gen and url):
+    if config.TAILOR_RESUME and not (gen and url):
         conn = get_connection()
         ready = conn.execute(
             "SELECT COUNT(*) FROM jobs WHERE tailored_resume_path IS NOT NULL AND applied_at IS NULL"

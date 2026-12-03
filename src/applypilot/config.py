@@ -5,6 +5,8 @@ import platform
 import shutil
 from pathlib import Path
 
+import yaml
+
 # User data directory — all user-specific files live here
 APP_DIR = Path(os.environ.get("APPLYPILOT_DIR", Path.home() / ".applypilot"))
 
@@ -16,6 +18,24 @@ RESUME_PDF_PATH = APP_DIR / "resume.pdf"
 RESUME_TEX_PATH = APP_DIR / "resume.tex"
 SEARCH_CONFIG_PATH = APP_DIR / "searches.yaml"
 ENV_PATH = APP_DIR / ".env"
+
+# settings
+SETTINGS_PATH = APP_DIR / "settings.yaml"
+
+SETTINGS = (
+    yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8")) or {}
+    if SETTINGS_PATH.exists()
+    else {}
+)
+
+TAILOR_RESUME = SETTINGS.get("resume", {}).get("tailor", True)
+AUTO_SUBMIT = SETTINGS.get("application", {}).get("auto_submit", False)
+
+if not isinstance(TAILOR_RESUME, bool):
+    raise ValueError("resume.tailor must be a boolean")
+
+if not isinstance(AUTO_SUBMIT, bool):
+    raise ValueError("application.auto_submit must be a boolean")
 
 # Generated output
 TAILORED_DIR = APP_DIR / "tailored_resumes"

@@ -57,8 +57,8 @@ def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> 
 
     loc = location.lower()
 
-    if any(r in loc for r in ("remote", "anywhere", "work from home", "wfh", "distributed")):
-        return True
+    # if any(r in loc for r in ("remote", "anywhere", "work from home", "wfh", "distributed")):
+    #     return True
 
     for r in reject:
         if r.lower() in loc:
