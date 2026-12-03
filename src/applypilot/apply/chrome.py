@@ -239,7 +239,7 @@ def launch_chrome(worker_id: int, port: int | None = None,
     kwargs: dict = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if platform.system() != "Windows":
         import os
-        kwargs["preexec_fn"] = os.setsid
+        kwargs["start_new_session"] = True
 
     proc = subprocess.Popen(cmd, **kwargs)
     with _chrome_lock:

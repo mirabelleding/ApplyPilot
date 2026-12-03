@@ -348,6 +348,7 @@ def _build_agent_command(
         cmd = [
             binary,
             "exec",
+            "--json",
             "--model",
             model,
             "--dangerously-bypass-approvals-and-sandbox",
@@ -471,6 +472,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             errors="replace",
             env=env,
             cwd=str(worker_dir),
+            start_new_session=platform.system() != "Windows",
         )
         with _claude_lock:
             _claude_procs[worker_id] = proc
