@@ -203,6 +203,7 @@ def search_employer(
     page_size = 20
     max_pages = 25  # Cap at 500 results
     total = None
+    exclude_titles = config.load_search_config().get("exclude_titles", [])
 
     while True:
         try:
@@ -220,6 +221,9 @@ def search_employer(
             break
 
         for j in postings:
+            if config.title_excluded(j.get("title"), exclude_titles):
+                continue
+
             loc = j.get("locationsText", "")
             if location_filter and accept_locs is not None and reject_locs is not None:
                 if not _location_ok(loc, accept_locs, reject_locs):

@@ -2,6 +2,7 @@
 
 import os
 import platform
+import re
 import shutil
 from pathlib import Path
 
@@ -372,3 +373,11 @@ def check_tier(required: int, feature: str) -> None:
             _console.print(f"  - {m}")
     _console.print()
     raise SystemExit(1)
+
+
+def title_excluded(title: str | None, patterns: list[str]) -> bool:
+    return any(
+        re.search(rf"\b{re.escape(p)}\b", title or "", re.IGNORECASE)
+        for p in patterns
+        if p.strip()
+    )

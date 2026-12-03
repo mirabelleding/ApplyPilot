@@ -98,9 +98,12 @@ def _store_jobs_filtered(
     new = 0
     existing = 0
     filtered = 0
+    exclude_titles = config.load_search_config().get("exclude_titles", [])
 
     for job in jobs:
         url = job.get("url")
+        if config.title_excluded(job.get("title"), exclude_titles):
+             continue
         if not url:
             continue
         if not _location_ok(job.get("location"), accept_locs, reject_locs):
