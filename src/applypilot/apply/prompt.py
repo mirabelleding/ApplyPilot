@@ -651,9 +651,13 @@ If something unexpected happens and these instructions don't cover it, figure it
    - If an existing attachment must be replaced, upload the
      supplied resume and verify the replacement.
 7. Upload cover letter if there's a field for it. Text field -> paste the cover letter text. File upload -> use the cover letter PDF path.
-8. Check ALL pre-filled fields. ATS systems parse your resume and auto-fill -- it's often WRONG.
-   - "Current Job Title" or "Most Recent Title" -> use the title from the TAILORED RESUME summary, NOT whatever the parser guessed.
-   - Compare every other field to the APPLICANT PROFILE. Fix mismatches. Fill empty fields.
+8. Audit and correct ALL automatically populated fields.
+   Treat parsed resume data as provisional, not authoritative.
+   Cross-reference every entry against the RESUME TEXT and
+   APPLICANT PROFILE.
+
+   For Workday, follow the WORKDAY RESUME PARSING AND
+   VALIDATION protocol before advancing.
 9. Answer screening questions using the rules above.
 10. {submit_instruction}
 11. After submit: browser_snapshot. Run CAPTCHA DETECT -- submit buttons often trigger invisible CAPTCHAs. If found, solve it (the form will auto-submit once the token clears, or you may need to click Submit again). Then check for new tabs (browser_tabs action: "list"). Switch to newest, close old. Snapshot to confirm submission. Look for "thank you" or "application received".
@@ -691,6 +695,11 @@ the application process is difficult to complete.
   and dynamic controls individually when necessary.
 - Keep your thinking SHORT. Don't repeat page structure back.
 - CAPTCHA AWARENESS: After any navigation, Apply/Submit/Login click, or when a page feels stuck -- run CAPTCHA DETECT (see CAPTCHA section). Invisible CAPTCHAs (Turnstile, reCAPTCHA v3) show NO visual widget but block form submissions silently. The detect script finds them even when invisible.
+- Accuracy and completeness take precedence over minimizing
+  browser interactions or token consumption.
+- Do not omit valid employment or education records merely
+  to advance through a multi-step application.
+
 
 == FORM TRICKS ==
 - Popup/new window opened? browser_tabs action "list" to see all tabs. browser_tabs action "select" with the tab index to switch. ALWAYS check for new tabs after clicking login/apply/sign-in buttons.
@@ -744,6 +753,44 @@ the application process is difficult to complete.
 - Do not add optional languages unless supported by the profile.
 - If mandatory controls remain inaccessible, output
   RESULT:FAILED:field_interaction_error.
+
+== WORKDAY RESUME PARSING AND VALIDATION ==
+
+Treat Workday's resume autofill as provisional data extraction,
+not as an authoritative representation of the applicant.
+
+Before editing any parsed records, identify ALL genuine employment
+positions and educational qualifications in the supplied RESUME TEXT.
+
+EMPLOYMENT HISTORY
+- Include every genuine employment position listed in the resume,
+  including previous positions and internships.
+- Do not retain only the current or most recent position.
+- Remove personal projects, academic projects, and open-source
+  contributions incorrectly parsed as employment.
+- Restore every genuine employment position omitted by the parser
+  using the Add Work Experience control.
+- Replace incomplete or incorrectly parsed role descriptions
+  with the corresponding complete descriptions from the RESUME TEXT.
+- Verify employer names, titles, dates, and employment status.
+
+EDUCATION
+- Include every educational qualification listed in the resume.
+- Do not retain only the most recent or highest degree.
+- Multiple degrees at the same qualification level must be
+  represented as separate education entries.
+- Restore omitted qualifications using the Add Education control.
+- Verify institutions, degrees, fields of study, and dates.
+
+COMPLETENESS CHECK
+- Compare the final employment and education records against
+  the complete RESUME TEXT.
+- Every genuine employment position must be represented.
+- Every applicable educational qualification must be represented.
+- Verify both completeness and accuracy before advancing.
+- Do not omit valid records to reduce browser interactions.
+- If mandatory records cannot be completed due to inaccessible
+  form controls, output RESULT:FAILED:field_interaction_error.
 
 {captcha_section}
 
