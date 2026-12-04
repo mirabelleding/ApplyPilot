@@ -21,22 +21,32 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
+from rich import get_console
 from rich.console import Console
 from rich.live import Live
 
-from applypilot.agent import build_playwright_override_args, get_agent_backend
 from applypilot import config
-from applypilot.database import get_connection
+from applypilot.agent import build_playwright_override_args, get_agent_backend
 from applypilot.apply import prompt as prompt_mod
 from applypilot.apply.chrome import (
-    launch_chrome, cleanup_worker, kill_all_chrome,
-    reset_worker_dir, cleanup_on_exit, _kill_process_tree,
     BASE_CDP_PORT,
+    _kill_process_tree,
+    cleanup_on_exit,
+    cleanup_worker,
+    kill_all_chrome,
+    launch_chrome,
+    reset_worker_dir,
 )
 from applypilot.apply.dashboard import (
-    init_worker, update_state, add_event, get_state,
-    render_full, get_totals,
+    add_event,
+    get_state,
+    get_totals,
+    init_worker,
+    render_dashboard,
+    render_full,
+    update_state,
 )
+from applypilot.database import get_connection
 
 logger = logging.getLogger(__name__)
 
@@ -782,7 +792,7 @@ def main(limit: int = 1, target_url: str | None = None,
     _stop_event.clear()
 
     config.ensure_dirs()
-    console = Console()
+    console = get_console()
 
     if continuous:
         effective_limit = 0
@@ -825,7 +835,13 @@ def main(limit: int = 1, target_url: str | None = None,
     signal.signal(signal.SIGINT, _sigint_handler)
 
     try:
-        with Live(render_full(), console=console, refresh_per_second=2) as live:
+        with Live(
+            get_renderable=render_full,
+            console=console,
+            refresh_per_second=1,
+            screen=False,
+            vertical_overflow="crop",
+        ) as live:
             # Daemon thread for display refresh only (no business logic)
             _dashboard_running = True
 
@@ -888,9 +904,7 @@ def main(limit: int = 1, target_url: str | None = None,
                 total_applied = sum(r[0] for r in results)
                 total_failed = sum(r[1] for r in results)
 
-            _dashboard_running = False
-            refresh_thread.join(timeout=2)
-            live.update(render_full())
+            live.refresh()
 
         totals = get_totals()
         console.print(

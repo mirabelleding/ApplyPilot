@@ -6,18 +6,21 @@ import logging
 from typing import Optional
 
 import typer
+from rich import get_console
 from rich.console import Console
+from rich.logging import RichHandler
 from rich.table import Table
 
-from applypilot import __version__
-from applypilot import config
-from applypilot.agent import get_agent_backend, codex_login_ok
+from applypilot import __version__, config
+from applypilot.agent import codex_login_ok, get_agent_backend
 
+console = get_console()
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
+    format="%(message)s",
     datefmt="%H:%M:%S",
+    handlers=[RichHandler(console=console)],
 )
 
 app = typer.Typer(
@@ -25,7 +28,7 @@ app = typer.Typer(
     help="AI-powered end-to-end job application pipeline.",
     no_args_is_help=True,
 )
-console = Console()
+
 log = logging.getLogger(__name__)
 
 # Valid pipeline stages (in execution order)
@@ -38,7 +41,7 @@ VALID_STAGES = ("discover", "enrich", "score", "tailor", "cover", "pdf")
 
 def _bootstrap() -> None:
     """Common setup: load env, create dirs, init DB."""
-    from applypilot.config import load_env, ensure_dirs
+    from applypilot.config import ensure_dirs, load_env
     from applypilot.database import init_db
 
     load_env()
@@ -165,7 +168,8 @@ def apply(
     """Launch auto-apply to submit job applications."""
     _bootstrap()
 
-    from applypilot.config import check_tier, PROFILE_PATH as _profile_path
+    from applypilot.config import PROFILE_PATH as _profile_path
+    from applypilot.config import check_tier
     from applypilot.database import get_connection
 
     # --- Utility modes (no Chrome/Claude needed) ---
@@ -220,7 +224,7 @@ def apply(
             raise typer.Exit(code=1)
 
     if gen:
-        from applypilot.apply.launcher import gen_prompt, build_manual_command
+        from applypilot.apply.launcher import build_manual_command, gen_prompt
         target = url or ""
         if not target:
             console.print("[red]--gen requires --url to specify which job.[/red]")
@@ -346,10 +350,18 @@ def dashboard() -> None:
 def doctor() -> None:
     """Check your setup and diagnose missing requirements."""
     import shutil
+
     from applypilot.config import (
-        load_env, PROFILE_PATH, RESUME_PATH, RESUME_PDF_PATH, RESUME_TEX_PATH,
-        SEARCH_CONFIG_PATH, get_chrome_path, get_agent_backend, get_llm_provider,
+        PROFILE_PATH,
+        RESUME_PATH,
+        RESUME_PDF_PATH,
+        RESUME_TEX_PATH,
+        SEARCH_CONFIG_PATH,
         codex_login_status,
+        get_agent_backend,
+        get_chrome_path,
+        get_llm_provider,
+        load_env,
     )
 
     load_env()
@@ -476,7 +488,7 @@ def doctor() -> None:
     console.print()
 
     # Tier summary
-    from applypilot.config import get_tier, TIER_LABELS
+    from applypilot.config import TIER_LABELS, get_tier
     tier = get_tier()
     console.print(f"[bold]Current tier: Tier {tier} — {TIER_LABELS[tier]}[/bold]")
 
