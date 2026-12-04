@@ -7,7 +7,7 @@ in a terminal dashboard using the Rich library.
 import logging
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -36,6 +36,7 @@ class WorkerState:
     jobs_done: int = 0
     total_cost: float = 0.0
     log_file: Path | None = None
+    application_results: dict[str, bool] = field(default_factory=dict)
 
 
 # Module-level state (thread-safe via _lock)
@@ -88,6 +89,17 @@ def add_event(msg: str) -> None:
             _events.pop(0)
 
 
+def record_application_result(
+    worker_id: int,
+    url: str,
+    *,
+    applied: bool,
+) -> None:
+    with _lock:
+        results = _worker_states[worker_id].application_results
+        results[url] = applied or results.get(url, False)
+
+
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
@@ -106,27 +118,26 @@ _STATUS_STYLES: dict[str, str] = {
 }
 
 
-def render_dashboard() -> Table:
-    """Build the Rich table showing all worker statuses.
-
-    Returns:
-        A Rich Table object ready for display.
-    """
+def render_dashboard(*, dry_run: bool = False) -> Table:
     table = Table(title="ApplyPilot Dashboard", expand=True, show_lines=False)
     table.add_column("W", style="bold", width=3, justify="center")
     table.add_column("Job", min_width=30, max_width=50, no_wrap=True)
     table.add_column("Status", width=12, justify="center")
     table.add_column("Time", width=6, justify="right")
-    table.add_column("Acts", width=5, justify="right")
     table.add_column("Last Action", min_width=20, max_width=35, no_wrap=True)
+    table.add_column("Processed", width=9, justify="right")
     table.add_column("OK", width=4, justify="right", style="green")
     table.add_column("Fail", width=4, justify="right", style="red")
     table.add_column("Cost", width=8, justify="right")
 
     with _lock:
-        states = sorted(_worker_states.values(), key=lambda s: s.worker_id)
+        states = [
+            replace(s, application_results=s.application_results.copy())
+            for s in sorted(_worker_states.values(), key=lambda s: s.worker_id)
+        ]
 
-    total_applied = 0
+    processed_urls: set[str] = set()
+    successful_urls: set[str] = set()
     total_failed = 0
     total_cost = 0.0
 
@@ -135,8 +146,10 @@ def render_dashboard() -> Table:
         if s.start_time and s.status == "applying":
             elapsed = f"{int(time.time() - s.start_time)}s"
 
-        style = _STATUS_STYLES.get(s.status, "")
-        status_text = Text(s.status.upper(), style=style)
+        status_text = Text(
+            s.status.upper(),
+            style=_STATUS_STYLES.get(s.status, ""),
+        )
 
         job_text = f"{s.job_title[:28]} @ {s.company[:16]}" if s.job_title else ""
 
@@ -145,34 +158,53 @@ def render_dashboard() -> Table:
             job_text,
             status_text,
             elapsed,
-            str(s.actions) if s.actions else "",
             s.last_action[:35] if s.last_action else "",
-            str(s.jobs_applied),
+            str(len(s.application_results)),
+            str(sum(s.application_results.values())),
             str(s.jobs_failed),
             f"${s.total_cost:.3f}" if s.total_cost else "",
         )
-        total_applied += s.jobs_applied
+
+        processed_urls.update(s.application_results)
+        successful_urls.update(
+            url for url, applied in s.application_results.items() if applied
+        )
         total_failed += s.jobs_failed
         total_cost += s.total_cost
 
-    # Totals row
+    total_apps = len(processed_urls)
+    total_applied = len(successful_urls)
+
     table.add_section()
     table.add_row(
-        "", "", "", "", "", "TOTAL",
-        str(total_applied), str(total_failed), f"${total_cost:.3f}",
+        "", "", "", "", "TOTAL",
+        str(total_apps),
+        str(total_applied),
+        str(total_failed),
+        f"${total_cost:.3f}",
         style="bold",
     )
+
+    rate = (
+        f"{total_applied / total_apps:.1%}"
+        if total_apps and not dry_run
+        else "—"
+    )
+
+    table.caption = f"Success Rate: {rate}"
+    table.caption_justify = "right"
+    table.caption_style = "white"
 
     return table
 
 
-def render_full() -> Table | Group:
+def render_full(*, dry_run: bool = False) -> Table | Group:
     """Render the dashboard table plus the recent events panel.
 
     Returns:
         A Rich Group (table + events panel) or just the table if no events.
     """
-    table = render_dashboard()
+    table = render_dashboard(dry_run=dry_run)
 
     with _lock:
         event_lines = list(_events)

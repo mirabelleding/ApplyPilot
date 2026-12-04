@@ -42,7 +42,7 @@ from applypilot.apply.dashboard import (
     get_state,
     get_totals,
     init_worker,
-    render_dashboard,
+    record_application_result,
     render_full,
     update_state,
 )
@@ -726,19 +726,35 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                 release_lock(job["url"])
                 add_event(f"[W{worker_id}] Skipped: {job['title'][:30]}")
                 continue
+
             elif result == "applied":
                 mark_result(job["url"], "applied", duration_ms=duration_ms)
                 applied += 1
-                update_state(worker_id, jobs_applied=applied,
-                             jobs_done=applied + failed)
+                update_state(
+                    worker_id,
+                    jobs_applied=applied,
+                    jobs_done=applied + failed,
+                )
+
             else:
                 reason = result.split(":", 1)[-1] if ":" in result else result
-                mark_result(job["url"], "failed", reason,
-                            permanent=_is_permanent_failure(result),
-                            duration_ms=duration_ms)
+                mark_result(
+                    job["url"], "failed", reason,
+                    permanent=_is_permanent_failure(result),
+                    duration_ms=duration_ms,
+                )
                 failed += 1
-                update_state(worker_id, jobs_failed=failed,
-                             jobs_done=applied + failed)
+                update_state(
+                    worker_id,
+                    jobs_failed=failed,
+                    jobs_done=applied + failed,
+                )
+
+            record_application_result(
+                worker_id,
+                job["url"],
+                applied=result == "applied" and not dry_run,
+            )
 
         except KeyboardInterrupt:
             release_lock(job["url"])
@@ -752,6 +768,12 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
             release_lock(job["url"])
             failed += 1
             update_state(worker_id, jobs_failed=failed)
+
+            record_application_result(
+                worker_id,
+                job["url"],
+                applied=False,
+            )
         finally:
             if chrome_proc:
                 cleanup_worker(worker_id, chrome_proc)
@@ -836,11 +858,10 @@ def main(limit: int = 1, target_url: str | None = None,
 
     try:
         with Live(
-            get_renderable=render_full,
+            get_renderable=lambda: render_full(dry_run=dry_run),
             console=console,
-            refresh_per_second=1,
+            refresh_per_second=2,
             screen=False,
-            vertical_overflow="crop",
         ) as live:
             # Daemon thread for display refresh only (no business logic)
             _dashboard_running = True
