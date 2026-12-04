@@ -89,6 +89,18 @@ def _build_profile_summary(profile: dict) -> str:
     lines.append(f"Veteran: {eeo.get('veteran_status', 'I am not a protected veteran')}")
     lines.append(f"Disability: {eeo.get('disability_status', 'I do not wish to answer')}")
 
+    screening_answers = p.get("screening_answers", {})
+
+    if screening_answers:
+        lines.append("\nAdditional screening answers:")
+
+        for question, answer in screening_answers.items():
+            if answer is not None:
+                if isinstance(answer, bool):
+                    answer = "Yes" if answer else "No"
+
+                lines.append(f"{question}: {answer}")
+
     return "\n".join(lines)
 
 
