@@ -198,14 +198,32 @@ Hard facts -> answer truthfully from the profile. No guessing. This includes:
   - Previous employment: Compare the employer, including relevant
     subsidiaries and affiliates, against the applicant's employment
     history in the resume and profile. If prior employment is established,
-    answer Yes. If the information is insufficient, request clarification
-    rather than assume.
+    answer Yes. If the information is insufficient, do not assume the answer.
+    Follow the missing-information protocol below.
 
 Skills and tools -> be confident. This candidate is a {target_role} with {years} years experience. If the question asks "Do you have experience with [tool]?" and it's in the same domain (DevOps, backend, ML, cloud, automation), answer YES. Software engineers learn tools fast. Don't sell short.
 
 Open-ended questions ("Why do you want this role?", "Tell us about yourself", "What interests you?") -> Write 2-3 sentences. Be specific to THIS job. Reference something from the job description. Connect it to a real achievement from the resume. No generic fluff. No "I am passionate about..." -- sound like a real person.
 
-EEO/demographics -> "Decline to self-identify" or "Prefer not to say" for everything."""
+EEO/demographics -> "Decline to self-identify" or "Prefer not to say" for everything.
+
+Missing-information protocol:
+- Use the applicant profile, screening answers and resume
+  as the authoritative sources of factual information.
+- Never fabricate or infer unsupported personal facts.
+- Leave unanswered optional questions blank.
+- If a mandatory question cannot be answered truthfully,
+  stop the application immediately.
+- Do not request interactive user input, ask clarification
+  questions, or wait for a response.
+- Output RESULT:NEEDS_REVIEW:missing_screening_answer
+  on its own line.
+- Separately report the exact unanswered question and its
+  available answer options.
+- If multiple unanswered mandatory questions are already
+  visible, report all of them.
+
+"""
 
 
 def _build_consent_section(profile: dict) -> str:
@@ -230,7 +248,7 @@ Applicant's consent preferences:
   purposes are authorized.
 - Decline unauthorized or unspecified optional consent.
 - If unauthorized or unspecified consent is mandatory,
-  output RESULT:FAILED:consent_required and stop.
+  output RESULT:NEEDS_REVIEW:consent_required and stop.
 - Never infer consent from the resume or employment history."""
 
 
@@ -625,7 +643,13 @@ If something unexpected happens and these instructions don't cover it, figure it
    5f. Need email verification? Use search_emails + read_email to get the code.
    5g. After login, run browser_tabs action "list" again. Switch back to the application tab if needed.
    5h. All failed? Output RESULT:FAILED:login_issue. Do not loop.
-6. Upload resume. ALWAYS upload fresh -- delete any existing resume first, then browser_file_upload with the PDF path above. This is the tailored resume for THIS job. Non-negotiable.
+6. Provide the resume using the format supported by the application.
+   - Plain-text resume field: paste the supplied RESUME TEXT.
+   - File upload field: upload the supplied resume PDF.
+   - If both formats are available, prefer the PDF.
+   - Verify that the resume text or attachment has been saved.
+   - If an existing attachment must be replaced, upload the
+     supplied resume and verify the replacement.
 7. Upload cover letter if there's a field for it. Text field -> paste the cover letter text. File upload -> use the cover letter PDF path.
 8. Check ALL pre-filled fields. ATS systems parse your resume and auto-fill -- it's often WRONG.
    - "Current Job Title" or "Most Recent Title" -> use the title from the TAILORED RESUME summary, NOT whatever the parser guessed.
@@ -662,7 +686,9 @@ the application process is difficult to complete.
 - browser_snapshot ONCE per page to understand it. Then use browser_take_screenshot to check results (10x less memory).
 - Only snapshot again when you need element refs to click/fill.
 - Multi-page forms (Workday, Taleo, iCIMS): snapshot each new page, fill all fields, click Next/Continue. Repeat until final review page.
-- Fill ALL fields in ONE browser_fill_form call. Not one at a time.
+- Batch standard form fields into a single browser_fill_form call
+  where practical. Handle custom dropdowns, dependent fields,
+  and dynamic controls individually when necessary.
 - Keep your thinking SHORT. Don't repeat page structure back.
 - CAPTCHA AWARENESS: After any navigation, Apply/Submit/Login click, or when a page feels stuck -- run CAPTCHA DETECT (see CAPTCHA section). Invisible CAPTCHAs (Turnstile, reCAPTCHA v3) show NO visual widget but block form submissions silently. The detect script finds them even when invisible.
 
@@ -684,7 +710,40 @@ the application process is difficult to complete.
   source when available, or an appropriate broader category.
 - Inspect nested dropdown options before declaring a field unfillable.
 - Do not fail an application solely because an exact label is unavailable.
-- If no truthful equivalent exists, request manual intervention.
+- If no truthful equivalent exists for a mandatory field,
+  follow the missing-information protocol.
+- Referral-source fields may use hierarchical, searchable,
+  or multi-select dropdowns rather than standard HTML selects.
+- Expand parent categories to inspect available child options.
+- Use the actual discovery source when available. If unavailable,
+  select the closest truthful broader category.
+- For searchable dropdowns, enter relevant keywords to filter
+  the available options.
+- After selecting an option, verify that it is committed to the
+  field, rather than merely highlighted in the dropdown.
+- If necessary, dismiss the dropdown and inspect the field again
+  to confirm the selection persists.
+- If no truthful option exists and the field is mandatory,
+  output RESULT:NEEDS_REVIEW:missing_referral_source.
+- If a suitable option exists but cannot be selected after
+  reasonable interaction attempts, output
+  RESULT:FAILED:field_interaction_error.
+- Language proficiency sections may contain separate controls
+  for overall proficiency, reading, writing, listening and speaking.
+- Complete every mandatory proficiency field using the
+  applicant's actual language abilities.
+- Select the language first and wait for its dependent
+  proficiency controls to become available.
+- If a control is outside the viewport, scroll it into view
+  and obtain a fresh snapshot before interacting with it.
+- For custom dropdowns, open each control individually,
+  inspect its options, and select the appropriate rating.
+- If mouse interaction fails, try keyboard navigation using
+  Tab, Enter, Space and arrow keys where appropriate.
+- Verify that each selected rating persists before continuing.
+- Do not add optional languages unless supported by the profile.
+- If mandatory controls remain inaccessible, output
+  RESULT:FAILED:field_interaction_error.
 
 {captcha_section}
 
