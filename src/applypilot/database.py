@@ -107,6 +107,8 @@ def init_db(db_path: Path | str | None = None) -> sqlite3.Connection:
 
             -- Scoring stage (job_scorer)
             fit_score             INTEGER,
+            suitability_score     INTEGER,
+            desirability_score    INTEGER,
             score_reasoning       TEXT,
             scored_at             TEXT,
 
@@ -160,6 +162,8 @@ _ALL_COLUMNS: dict[str, str] = {
     "detail_error": "TEXT",
     # Scoring
     "fit_score": "INTEGER",
+    "suitability_score": "INTEGER",
+    "desirability_score": "INTEGER",
     "score_reasoning": "TEXT",
     "scored_at": "TEXT",
     # Tailoring
