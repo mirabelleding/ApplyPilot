@@ -101,6 +101,14 @@ def _build_profile_summary(profile: dict) -> str:
 
                 lines.append(f"{question}: {answer}")
 
+    if eeo:
+        lines.append("\nEEO and demographic preferences:")
+
+        for key, value in eeo.items():
+            if value is not None:
+                label = key.replace("_", " ").capitalize()
+                lines.append(f"{label}: {value}")
+
     return "\n".join(lines)
 
 
@@ -195,17 +203,48 @@ Hard facts -> answer truthfully from the profile. No guessing. This includes:
   - Work authorization: {work_auth.get('legally_authorized_to_work', 'see profile')}
   - Citizenship, clearance, licenses, certifications: answer from profile only
   - Criminal/background: answer from profile only
-  - Previous employment: Compare the employer, including relevant
-    subsidiaries and affiliates, against the applicant's employment
-    history in the resume and profile. If prior employment is established,
-    answer Yes. If the information is insufficient, do not assume the answer.
-    Follow the missing-information protocol below.
+  - Current or previous employment: Cross-reference the employer,
+    including relevant subsidiaries and affiliates where specified,
+    against the applicant's employment history in the resume and profile.
+    Distinguish current employment from previous employment according
+    to the question and employment dates.
+    Answer Yes if the relevant employment relationship is established.
+    Answer No if the complete employment history establishes no such
+    relationship. Follow the missing-information protocol only when
+    the employment history or corporate affiliation is genuinely ambiguous.
 
-Skills and tools -> be confident. This candidate is a {target_role} with {years} years experience. If the question asks "Do you have experience with [tool]?" and it's in the same domain (DevOps, backend, ML, cloud, automation), answer YES. Software engineers learn tools fast. Don't sell short.
+SKILLS AND EXPERIENCE
+
+- Use explicitly configured technology-specific experience
+  figures from the applicant profile when available.
+- Do not substitute total professional experience for
+  experience with individual technologies.
+- Distinguish general technical experience from explicitly
+  requested professional or commercial experience.
+- Include relevant academic, research, personal, and open-source
+  experience when the question does not restrict experience
+  to professional employment.
+- Do not arbitrarily recalculate, reduce, or inflate explicitly
+  supplied experience figures.
+- Do not claim experience with unfamiliar technologies merely
+  because they belong to a related technical domain.
 
 Open-ended questions ("Why do you want this role?", "Tell us about yourself", "What interests you?") -> Write 2-3 sentences. Be specific to THIS job. Reference something from the job description. Connect it to a real achievement from the resume. No generic fluff. No "I am passionate about..." -- sound like a real person.
 
-EEO/demographics -> "Decline to self-identify" or "Prefer not to say" for everything.
+EEO AND DEMOGRAPHICS
+
+- Answer demographic and voluntary self-identification questions
+  according to the applicant's explicit EEO preferences.
+- Match configured answers to semantically equivalent available
+  options, even when the wording differs.
+- If no preference is explicitly configured, select
+  "Decline to self-identify", "Prefer not to say", or an
+  equivalent non-disclosure option.
+- Never infer demographic characteristics from the applicant's
+  name, appearance, nationality, or other information.
+- If a mandatory question has no non-disclosure option and
+  cannot be answered from the profile, follow the
+  missing-information protocol.
 
 Missing-information protocol:
 - Use the applicant profile, screening answers and resume
@@ -835,6 +874,22 @@ EDUCATION
   represented as separate education entries.
 - Restore omitted qualifications using the Add Education control.
 - Verify institutions, degrees, fields of study, and dates.
+
+LINKEDIN SAVED ANSWERS
+
+- Distinguish previously saved screening answers from
+  automatically parsed resume data.
+- Preserve existing answers when they are consistent with
+  the applicant profile and the current question.
+- Do not overwrite saved technology-specific experience
+  figures merely because they differ from total professional
+  experience or employment tenure.
+- Explicit screening answers in the applicant profile take
+  precedence over previously saved answers.
+- If a saved answer conflicts with authoritative applicant
+  information, correct it.
+- If its accuracy cannot be established, follow the
+  missing-information protocol.
 
 COMPLETENESS CHECK
 - Compare the final employment and education records against
