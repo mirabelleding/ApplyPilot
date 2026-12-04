@@ -141,7 +141,7 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
     table.add_column("Last Action", min_width=20, max_width=35, no_wrap=True)
     table.add_column("Processed", width=9, justify="right")
     table.add_column("OK", width=4, justify="right", style="green")
-    table.add_column("Fail", width=4, justify="right", style="red")
+    table.add_column("Fail Att.", width=9, justify="right", style="red")
     table.add_column("Cost", width=8, justify="right")
 
     with _lock:
@@ -197,15 +197,14 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
         style="bold",
     )
 
-    eligible = total_applied + unique_failed
-
     rate = (
-        f"{total_applied / eligible:.1%}"
-        if eligible and not dry_run
+        f"{total_applied / total_apps:.1%}"
+        if total_apps and not dry_run
         else "—"
     )
 
     table.caption = (
+        f"Failed: {unique_failed} | "
         f"Excluded: {total_excluded} | "
         f"Needs Review: {total_review} | "
         f"Success Rate: {rate}"
