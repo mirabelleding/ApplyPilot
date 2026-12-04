@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.request import urlopen
 
 from applypilot import config
 
@@ -19,6 +20,13 @@ logger = logging.getLogger(__name__)
 
 # CDP port base — each worker uses BASE_CDP_PORT + worker_id
 BASE_CDP_PORT = 9222
+CHROME_STARTUP_TIMEOUT = 20
+CDP_POLL_INTERVAL = 0.25
+
+
+class ChromeStartupError(RuntimeError):
+    pass
+
 
 # Track Chrome processes per worker for cleanup
 _chrome_procs: dict[int, subprocess.Popen] = {}
@@ -185,6 +193,36 @@ def _suppress_restore_nag(profile_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 # Chrome launch / kill
 # ---------------------------------------------------------------------------
+def wait_for_cdp(
+    proc: subprocess.Popen,
+    port: int,
+    timeout: float = CHROME_STARTUP_TIMEOUT,
+) -> None:
+    deadline = time.monotonic() + timeout
+    endpoint = f"http://localhost:{port}/json/version"
+
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise ChromeStartupError(
+                f"Chrome terminated with exit code {proc.returncode}"
+            )
+
+        try:
+            with urlopen(endpoint, timeout=1) as response:
+                metadata = json.load(response)
+
+            if metadata.get("webSocketDebuggerUrl"):
+                return
+
+        except (OSError, ValueError):
+            pass
+
+        time.sleep(CDP_POLL_INTERVAL)
+
+    raise ChromeStartupError(
+        f"CDP endpoint on port {port} unavailable after {timeout}s"
+    )
+
 
 def launch_chrome(worker_id: int, port: int | None = None,
                   headless: bool = False) -> subprocess.Popen:
@@ -234,19 +272,48 @@ def launch_chrome(worker_id: int, port: int | None = None,
         cmd.append("--headless=new")
 
     # On Unix, start in a new process group so we can kill the whole tree
-    kwargs: dict = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    chrome_log = config.LOG_DIR / f"chrome-{worker_id}.log"
+
+    kwargs = {}
+
     if platform.system() != "Windows":
-        import os
         kwargs["start_new_session"] = True
 
-    proc = subprocess.Popen(cmd, **kwargs)
+    with chrome_log.open("a", encoding="utf-8") as log:
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                **kwargs,
+            )
+        except OSError as exc:
+            raise ChromeStartupError(
+                f"Could not launch Chrome: {exc}"
+            ) from exc
+
     with _chrome_lock:
         _chrome_procs[worker_id] = proc
 
-    # Give Chrome time to start and open the debug port
-    time.sleep(3)
-    logger.info("[worker-%d] Chrome started on port %d (pid %d)",
-                worker_id, port, proc.pid)
+    try:
+        wait_for_cdp(proc, port)
+    except ChromeStartupError:
+        cleanup_worker(worker_id, proc)
+        logger.exception(
+            "[worker-%d] Chrome initialization failed. See %s",
+            worker_id,
+            chrome_log,
+        )
+        raise
+
+    logger.info(
+        "[worker-%d] Chrome ready on port %d (pid %d)",
+        worker_id,
+        port,
+        proc.pid,
+    )
+
     return proc
 
 

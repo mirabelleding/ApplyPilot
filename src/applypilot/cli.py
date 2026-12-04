@@ -165,6 +165,7 @@ def apply(
     mark_failed: Optional[str] = typer.Option(None, "--mark-failed", help="Manually mark a job URL as failed (provide URL)."),
     fail_reason: Optional[str] = typer.Option(None, "--fail-reason", help="Reason for --mark-failed."),
     reset_failed: bool = typer.Option(False, "--reset-failed", help="Reset all failed jobs for retry."),
+    save_page: bool = typer.Option(False, "--save-page", help="Save the final application review page for diagnostics.",),
 ) -> None:
     """Launch auto-apply to submit job applications."""
     _bootstrap()
@@ -265,6 +266,7 @@ def apply(
     console.print(f"  Model:    {backend.model}")
     console.print(f"  Headless: {headless}")
     console.print(f"  Dry run:  {dry_run}")
+    console.print(f"  Save page: {save_page}")
     if url:
         console.print(f"  Target:   {url}")
     console.print()
@@ -283,6 +285,7 @@ def apply(
         continuous=continuous,
         workers=workers,
         agent=backend.name,
+        save_page=save_page,
     )
 
 

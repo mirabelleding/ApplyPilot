@@ -42,6 +42,7 @@ if not isinstance(AUTO_SUBMIT, bool):
 TAILORED_DIR = APP_DIR / "tailored_resumes"
 COVER_LETTER_DIR = APP_DIR / "cover_letters"
 LOG_DIR = APP_DIR / "logs"
+REVIEW_DIR = APP_DIR / "reviews"
 
 # Chrome worker isolation
 CHROME_WORKER_DIR = APP_DIR / "chrome-workers"

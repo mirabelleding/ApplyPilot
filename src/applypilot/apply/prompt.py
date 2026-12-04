@@ -485,6 +485,7 @@ If CapSolver genuinely failed (errorId > 0):
 
 def build_prompt(job: dict, tailored_resume: str,
                  cover_letter: str | None = None,
+                 save_page: bool = False,
                  dry_run: bool = False) -> str:
     """Build the full instruction prompt for the apply agent.
 
@@ -574,12 +575,44 @@ def build_prompt(job: dict, tailored_resume: str,
     last_name = full_name.split()[-1] if " " in full_name else ""
     display_name = f"{preferred_name} {last_name}".strip()
 
-    # Dry-run: override submit instruction
-    if dry_run:
-        submit_instruction = "IMPORTANT: Do NOT click the final Submit/Apply button. Review the form, verify all fields, then output RESULT:APPLIED with a note that this was a dry run."
-    else:
-        submit_instruction = "BEFORE clicking Submit/Apply, take a snapshot and review EVERY field on the page. Verify all data matches the APPLICANT PROFILE and TAILORED RESUME -- name, email, phone, location, work auth, resume uploaded, cover letter if applicable. If anything is wrong or missing, fix it FIRST. Only click Submit after confirming everything is correct."
+    # Dry-run and save-page: override submit instruction
+    submit_instruction = """
+    Reach the final application review page, if available.
+    Review every field against the APPLICANT PROFILE and RESUME TEXT.
+    Verify the completeness and accuracy of employment history,
+    education, screening answers, and uploaded documents.
+    Correct all discrepancies before proceeding.
+    """
 
+    if save_page:
+        submit_instruction += """
+    == SAVE APPLICATION REVIEW ==
+
+    After completing the final validation and before submission:
+
+    - Expand collapsed application review sections where possible.
+    - Save a full-page screenshot using browser_take_screenshot
+      with fullPage=true and filename="review.png".
+    - Save an accessibility snapshot using browser_snapshot
+      with filename="review.md".
+    - Verify that the capture operations succeed.
+    - Do not navigate away from the review page before capturing it.
+    - If no dedicated review page exists, capture the completed
+      application form immediately before submission.
+    - Report any capture failure separately. A diagnostic capture
+      failure alone must not change the application result.
+    """
+
+    if dry_run:
+        submit_instruction += """
+    Do NOT click the final Submit/Apply button.
+    Output RESULT:APPLIED with a note that this was a dry run.
+    """
+    else:
+        submit_instruction += """
+    Submit the application after completing the final validation
+    and any requested diagnostic capture.
+    """
     prompt = f"""You are an autonomous job application agent. Your ONE mission: get this candidate an interview. You have all the information and tools. Think strategically. Act decisively. Submit the application.
 
 == JOB ==

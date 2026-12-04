@@ -5,13 +5,13 @@ the database, launches Chrome plus the selected agent backend for each one,
 parses the result, and updates the database. Supports parallel workers via
 --workers.
 """
-
 import atexit
 import json
 import logging
 import os
 import platform
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -30,6 +30,7 @@ from applypilot.agent import build_playwright_override_args, get_agent_backend
 from applypilot.apply import prompt as prompt_mod
 from applypilot.apply.chrome import (
     BASE_CDP_PORT,
+    ChromeStartupError,
     _kill_process_tree,
     cleanup_on_exit,
     cleanup_worker,
@@ -420,6 +421,7 @@ def _build_agent_command(
 
 def run_job(job: dict, port: int, worker_id: int = 0,
             model: str = "sonnet", dry_run: bool = False,
+            save_page: bool = False,
             agent: str | None = None) -> tuple[str, int]:
     """Spawn an agent session for one job application.
 
@@ -439,6 +441,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     agent_prompt = prompt_mod.build_prompt(
         job=job,
         tailored_resume=resume_text,
+        save_page=save_page,
         dry_run=dry_run,
     )
 
@@ -637,6 +640,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         if proc is not None and proc.poll() is None:
             _kill_process_tree(proc.pid)
 
+        if save_page:
+            try:
+                archive_review(worker_dir, worker_id, job)
+            except OSError:
+                logger.exception("Could not archive application review")
+
 
 # ---------------------------------------------------------------------------
 # Permanent failure classification
@@ -708,6 +717,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                 target_url: str | None = None,
                 min_score: int = 7, headless: bool = False,
                 model: str = "sonnet", dry_run: bool = False,
+                save_page: bool = False,
                 agent: str | None = None) -> tuple[int, int]:
     """Run jobs sequentially until limit is reached or queue is empty.
 
@@ -763,6 +773,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
 
             result, duration_ms = run_job(job, port=port, worker_id=worker_id,
                                             model=model, dry_run=dry_run,
+                                            save_page=save_page,
                                             agent=agent)
             if result == "skipped":
                 release_lock(job["url"])
@@ -811,6 +822,22 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                 break
             add_event(f"[W{worker_id}] Job skipped (Ctrl+C)")
             continue
+
+        except ChromeStartupError as e:
+            release_lock(job["url"])
+
+            logger.exception("Worker %d browser startup failed", worker_id)
+
+            add_event(f"[W{worker_id}] Browser startup failed")
+
+            update_state(
+                worker_id,
+                status="failed",
+                last_action="browser startup failed",
+            )
+
+            return applied, failed
+
         except Exception as e:
             logger.exception("Worker %d launcher error", worker_id)
             add_event(f"[W{worker_id}] Launcher error: {str(e)[:40]}")
@@ -823,6 +850,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                 job["url"],
                 status="failed",
             )
+
         finally:
             if chrome_proc:
                 cleanup_worker(worker_id, chrome_proc)
@@ -836,6 +864,30 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
 
 
 # ---------------------------------------------------------------------------
+# save filled application page for review
+# ---------------------------------------------------------------------------
+
+def archive_review(
+    worker_dir: Path,
+    worker_id: int,
+    job: dict,
+) -> None:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    title = re.sub(r"[^\w-]+", "_", job["title"])[:60]
+    stem = f"{timestamp}_w{worker_id}_{title}"
+
+    config.REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+
+    for suffix in (".png", ".md"):
+        source = next(worker_dir.rglob(f"review{suffix}"), None)
+
+        if source is not None:
+            shutil.move(source, config.REVIEW_DIR / f"{stem}{suffix}")
+        else:
+            logger.warning("Review capture not found: review%s", suffix)
+
+
+# ---------------------------------------------------------------------------
 # Main entry point (called from cli.py)
 # ---------------------------------------------------------------------------
 
@@ -843,6 +895,7 @@ def main(limit: int = 1, target_url: str | None = None,
          min_score: int = 7, headless: bool = False, model: str = "sonnet",
          dry_run: bool = False, continuous: bool = False,
          poll_interval: int = 60, workers: int = 1,
+         save_page: bool = False,
          agent: str | None = None) -> None:
     """Launch the apply pipeline.
 
@@ -924,6 +977,7 @@ def main(limit: int = 1, target_url: str | None = None,
                     headless=headless,
                     model=model,
                     dry_run=dry_run,
+                    save_page=save_page,
                     agent=agent,
                 )
             else:
@@ -948,6 +1002,7 @@ def main(limit: int = 1, target_url: str | None = None,
                             headless=headless,
                             model=model,
                             dry_run=dry_run,
+                            save_page=save_page,
                             agent=agent,
                         ): i
                         for i in range(workers)
