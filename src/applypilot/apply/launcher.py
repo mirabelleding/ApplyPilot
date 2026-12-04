@@ -129,7 +129,7 @@ def acquire_job(target_url: str | None = None, min_score: int = 7,
                 FROM jobs
                 WHERE (url = ? OR application_url = ? OR application_url LIKE ? OR url LIKE ?)
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
-                  AND apply_status != 'in_progress'
+                  AND (apply_status IS NULL OR apply_status = 'failed')
                 LIMIT 1
             """, (target_url, target_url, like, like, tailor_resume)).fetchone()
         else:
@@ -195,37 +195,47 @@ def acquire_job(target_url: str | None = None, min_score: int = 7,
         raise
 
 
-def mark_result(url: str, status: str, error: str | None = None,
-                permanent: bool = False, duration_ms: int | None = None,
-                task_id: str | None = None) -> None:
-    """Update a job's apply status in the database."""
+def mark_result(
+    url: str,
+    status: str,
+    error: str | None = None,
+    duration_ms: int | None = None,
+    task_id: str | None = None,
+) -> None:
     conn = get_connection()
     now = datetime.now(timezone.utc).isoformat()
+
     if status == "applied":
         conn.execute("""
-            UPDATE jobs SET apply_status = 'applied', applied_at = ?,
-                           apply_error = NULL, agent_id = NULL,
-                           apply_duration_ms = ?, apply_task_id = ?
+            UPDATE jobs SET apply_status = 'applied',
+                           applied_at = ?,
+                           apply_error = NULL,
+                           apply_attempts = COALESCE(apply_attempts, 0) + 1,
+                           agent_id = NULL,
+                           apply_duration_ms = ?,
+                           apply_task_id = ?
             WHERE url = ?
         """, (now, duration_ms, task_id, url))
     else:
-        attempts = 99 if permanent else "COALESCE(apply_attempts, 0) + 1"
-        conn.execute(f"""
-            UPDATE jobs SET apply_status = ?, apply_error = ?,
-                           apply_attempts = {attempts}, agent_id = NULL,
-                           apply_duration_ms = ?, apply_task_id = ?
+        conn.execute("""
+            UPDATE jobs SET apply_status = ?,
+                           apply_error = ?,
+                           apply_attempts = COALESCE(apply_attempts, 0) + 1,
+                           agent_id = NULL,
+                           apply_duration_ms = ?,
+                           apply_task_id = ?
             WHERE url = ?
         """, (status, error or "unknown", duration_ms, task_id, url))
+
     conn.commit()
 
 
 def release_lock(url: str) -> None:
-    """Release the in_progress lock without changing status."""
     conn = get_connection()
-    conn.execute(
-        "UPDATE jobs SET apply_status = NULL, agent_id = NULL WHERE url = ? AND apply_status = 'in_progress'",
-        (url,),
-    )
+    conn.execute("""
+        UPDATE jobs SET apply_status = NULL, agent_id = NULL
+        WHERE url = ? AND apply_status = 'in_progress'
+    """, (url,))
     conn.commit()
 
 
@@ -289,10 +299,11 @@ def mark_job(url: str, status: str, reason: str | None = None) -> None:
         """, (now, url))
     else:
         conn.execute("""
-            UPDATE jobs SET apply_status = 'failed', apply_error = ?,
-                           apply_attempts = 99, agent_id = NULL
+            UPDATE jobs SET apply_status = ?,
+                        apply_error = ?,
+                        agent_id = NULL
             WHERE url = ?
-        """, (reason or "manual", url))
+        """, (status, reason or "manual", url))
     conn.commit()
 
 
@@ -304,11 +315,11 @@ def reset_failed() -> int:
     """
     conn = get_connection()
     cursor = conn.execute("""
-        UPDATE jobs SET apply_status = NULL, apply_error = NULL,
-                       apply_attempts = 0, agent_id = NULL
+        UPDATE jobs SET apply_status = NULL,
+                    apply_error = NULL,
+                    apply_attempts = 0,
+                    agent_id = NULL
         WHERE apply_status = 'failed'
-          OR (apply_status IS NOT NULL AND apply_status != 'applied'
-              AND apply_status != 'in_progress')
     """)
     conn.commit()
     return cursor.rowcount
@@ -597,6 +608,24 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                         else "unknown"
                     )
                     reason = _clean_reason(reason)
+                    matches = re.findall(
+                        r"(?m)^[ \t]*(?:\*\*|`)?RESULT:(NEEDS_REVIEW|EXCLUDED):([^\n]+)",
+                        output,
+                    )
+
+                    if matches:
+                        status, reason = matches[-1]
+                        reason = _clean_reason(reason)
+
+                        add_event(f"[W{worker_id}] {status} ({elapsed}s): {reason[:30]}")
+                        update_state(
+                            worker_id,
+                            status=status.lower(),
+                            last_action=reason,
+                        )
+
+                        return f"{status.lower()}:{reason}", duration_ms
+
                     PROMOTE_TO_STATUS = {"captcha", "expired", "login_issue"}
                     if reason in PROMOTE_TO_STATUS:
                         add_event(f"[W{worker_id}] {reason.upper()} ({elapsed}s): {job['title'][:30]}")
@@ -635,27 +664,51 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 # Permanent failure classification
 # ---------------------------------------------------------------------------
 
-PERMANENT_FAILURES: set[str] = {
-    "expired", "captcha", "login_issue",
-    "not_eligible_location", "not_eligible_salary",
-    "already_applied", "account_required",
-    "not_a_job_application", "unsafe_permissions",
-    "unsafe_verification", "sso_required",
-    "site_blocked", "cloudflare_blocked", "blocked_by_cloudflare",
+REVIEW_REASONS = {
+    "captcha",
+    "login_issue",
+    "account_required",
+    "sso_required",
+    "unsafe_permissions",
+    "unsafe_verification",
+    "site_blocked",
+    "missing_screening_answer",
+    "consent_required",
+    "submission_uncertain",
+    "already_applied",
+    "timeout",
+    "no_result_line",
 }
 
-PERMANENT_PREFIXES: tuple[str, ...] = ("site_blocked", "cloudflare", "blocked_by")
+EXCLUSION_REASONS = {
+    "expired",
+    "not_eligible_location",
+    "not_eligible_salary",
+    "not_eligible_work_auth",
+    "not_a_job_application",
+}
+
+REVIEW_PREFIXES = (
+    "site_blocked",
+    "cloudflare",
+    "blocked_by",
+)
 
 
-def _is_permanent_failure(result: str) -> bool:
-    """Determine if a failure should never be retried."""
-    reason = result.split(":", 1)[-1] if ":" in result else result
-    return (
-        result in PERMANENT_FAILURES
-        or reason in PERMANENT_FAILURES
-        or any(reason.startswith(p) for p in PERMANENT_PREFIXES)
-    )
+def classify_result(result: str) -> tuple[str, str]:
+    status, _, reason = result.partition(":")
+    reason = reason or status
 
+    if status in {"needs_review", "excluded"}:
+        return status, reason
+
+    if reason in EXCLUSION_REASONS:
+        return "excluded", reason
+
+    if reason in REVIEW_REASONS or reason.startswith(REVIEW_PREFIXES):
+        return "needs_review", reason
+
+    return "failed", reason
 
 # ---------------------------------------------------------------------------
 # Worker loop
@@ -737,15 +790,18 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                 )
 
             else:
-                reason = result.split(":", 1)[-1] if ":" in result else result
+                status, reason = classify_result(result)
+
                 mark_result(
-                    job["url"], "failed", reason,
-                    permanent=_is_permanent_failure(result),
+                    job["url"], status, reason,
                     duration_ms=duration_ms,
                 )
+
                 failed += 1
                 update_state(
                     worker_id,
+                    status=status,
+                    last_action=reason,
                     jobs_failed=failed,
                     jobs_done=applied + failed,
                 )

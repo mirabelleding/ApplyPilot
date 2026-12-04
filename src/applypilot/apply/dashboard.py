@@ -115,6 +115,8 @@ _STATUS_STYLES: dict[str, str] = {
     "captcha": "magenta",
     "login_issue": "red",
     "done": "bold",
+    "needs_review": "magenta",
+    "excluded": "dim",
 }
 
 

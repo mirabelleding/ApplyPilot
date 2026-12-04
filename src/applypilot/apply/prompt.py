@@ -165,6 +165,12 @@ def _build_salary_section(profile: dict) -> str:
     return f"""== SALARY (think, don't just copy) ==
 ${floor} {currency} is the FLOOR. Never go below it. But don't always use it either.
 
+Only provide compensation expectations when explicitly required
+to proceed with the application.
+Leave optional compensation fields blank.
+Never disclose current or previous compensation.
+If a compensation answer is mandatory, follow the decision tree below.
+
 Decision tree:
 1. Job posting shows a range (e.g. "$120K-$160K")? -> Answer with the MIDPOINT ($140K).
 2. Title says Senior, Staff, Lead, Principal, Architect, or level II/III/IV? -> Minimum $110K {currency}. Use midpoint of posted range if higher.
@@ -200,6 +206,32 @@ Skills and tools -> be confident. This candidate is a {target_role} with {years}
 Open-ended questions ("Why do you want this role?", "Tell us about yourself", "What interests you?") -> Write 2-3 sentences. Be specific to THIS job. Reference something from the job description. Connect it to a real achievement from the resume. No generic fluff. No "I am passionate about..." -- sound like a real person.
 
 EEO/demographics -> "Decline to self-identify" or "Prefer not to say" for everything."""
+
+
+def _build_consent_section(profile: dict) -> str:
+    """Build the applicant's consent preferences and authorization rules."""
+    consent = profile.get("consent", {})
+
+    preferences = "\n".join(
+        f"- {key.replace('_', ' ').capitalize()}: "
+        f"{'Yes' if value is True else 'No' if value is False else 'Unspecified'}"
+        for key, value in consent.items()
+    )
+
+    return f"""== CONSENT ==
+Applicant's consent preferences:
+{preferences or "No explicit consent preferences provided."}
+
+- Follow the applicant's explicit consent preferences.
+- Evaluate each consent request according to its actual purpose,
+  rather than relying on exact wording.
+- Accept required application-related consent only when authorized.
+- For bundled consent requests, accept only if all included
+  purposes are authorized.
+- Decline unauthorized or unspecified optional consent.
+- If unauthorized or unspecified consent is mandatory,
+  output RESULT:FAILED:consent_required and stop.
+- Never infer consent from the resume or employment history."""
 
 
 def _build_hard_rules(profile: dict) -> str:
@@ -499,6 +531,7 @@ def build_prompt(job: dict, tailored_resume: str,
     screening_section = _build_screening_section(profile)
     hard_rules = _build_hard_rules(profile)
     captcha_section = _build_captcha_section()
+    consent_section = _build_consent_section(profile)
 
     # Cover letter fallback text
     city = personal.get("city", "the area")
@@ -573,6 +606,8 @@ If something unexpected happens and these instructions don't cover it, figure it
 
 {screening_section}
 
+{consent_section}
+
 == STEP-BY-STEP ==
 1. browser_navigate to the job URL.
 2. browser_snapshot to read the page. Then run CAPTCHA DETECT (see CAPTCHA section). If a CAPTCHA is found, solve it before continuing.
@@ -601,13 +636,27 @@ If something unexpected happens and these instructions don't cover it, figure it
 12. Output your result.
 
 == RESULT CODES (output EXACTLY one) ==
-RESULT:APPLIED -- submitted successfully
-RESULT:EXPIRED -- job closed or no longer accepting applications
-RESULT:CAPTCHA -- blocked by unsolvable captcha
-RESULT:LOGIN_ISSUE -- could not sign in or create account
-RESULT:FAILED:not_eligible_location -- onsite outside acceptable area, no remote option
-RESULT:FAILED:not_eligible_work_auth -- requires unauthorized work location
-RESULT:FAILED:reason -- any other failure (brief reason)
+RESULT:APPLIED -- application successfully submitted and confirmed
+RESULT:NEEDS_REVIEW:reason -- human intervention is required
+RESULT:EXCLUDED:reason -- job posting is inapplicable to the candidate
+RESULT:FAILED:reason -- recoverable execution failure
+
+Use NEEDS_REVIEW for:
+- CAPTCHA requiring human intervention
+- Authentication or account access issues
+- Missing applicant information
+- Required consent not explicitly authorized
+- Uncertain application submission
+
+Use EXCLUDED for:
+- Inapplicable location or work arrangement
+- Inapplicable compensation
+- Ineligible work authorization
+- Expired or closed job postings
+- Pages that are not genuine job applications
+
+Never classify an application as EXCLUDED merely because
+the application process is difficult to complete.
 
 == BROWSER EFFICIENCY ==
 - browser_snapshot ONCE per page to understand it. Then use browser_take_screenshot to check results (10x less memory).
