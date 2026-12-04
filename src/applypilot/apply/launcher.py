@@ -590,56 +590,33 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             prev_cost = ws.total_cost if ws else 0.0
             update_state(worker_id, total_cost=prev_cost + cost)
 
-        def _clean_reason(s: str) -> str:
-            return re.sub(r'[*`"]+$', '', s).strip()
+        matches = re.findall(
+            r"(?m)^[ \t]*(?:\*\*|`)?RESULT:"
+            r"(APPLIED|FAILED|EXPIRED|CAPTCHA|LOGIN_ISSUE|"
+            r"NEEDS_REVIEW|EXCLUDED|HUMAN_REQUIRED)"
+            r"(?=[:\s*`]|$)(?::([^\n]+))?",
+            output,
+        )
 
-        for result_status in ["APPLIED", "EXPIRED", "CAPTCHA", "LOGIN_ISSUE"]:
-            if f"RESULT:{result_status}" in output:
-                add_event(f"[W{worker_id}] {result_status} ({elapsed}s): {job['title'][:30]}")
-                update_state(worker_id, status=result_status.lower(),
-                             last_action=f"{result_status} ({elapsed}s)")
-                return result_status.lower(), duration_ms
+        if matches:
+            status, reason = matches[-1]
+            status = status.lower()
+            reason = re.sub(r'[*`"]+$', "", reason.strip()).strip()
 
-        if "RESULT:FAILED" in output:
-            for out_line in output.split("\n"):
-                if "RESULT:FAILED" in out_line:
-                    reason = (
-                        out_line.split("RESULT:FAILED:")[-1].strip()
-                        if ":" in out_line[out_line.index("FAILED") + 6:]
-                        else "unknown"
-                    )
-                    reason = _clean_reason(reason)
-                    matches = re.findall(
-                        r"(?m)^[ \t]*(?:\*\*|`)?RESULT:(NEEDS_REVIEW|EXCLUDED):([^\n]+)",
-                        output,
-                    )
+            add_event(
+                f"[W{worker_id}] {status.upper()} ({elapsed}s): "
+                f"{reason or job['title'][:30]}"
+            )
 
-                    if matches:
-                        status, reason = matches[-1]
-                        reason = _clean_reason(reason)
+            update_state(
+                worker_id,
+                status=status,
+                last_action=reason or status,
+            )
 
-                        add_event(f"[W{worker_id}] {status} ({elapsed}s): {reason[:30]}")
-                        update_state(
-                            worker_id,
-                            status=status.lower(),
-                            last_action=reason,
-                        )
+            result = f"{status}:{reason}" if reason else status
+            return result, duration_ms
 
-                        return f"{status.lower()}:{reason}", duration_ms
-
-                    PROMOTE_TO_STATUS = {"captcha", "expired", "login_issue"}
-                    if reason in PROMOTE_TO_STATUS:
-                        add_event(f"[W{worker_id}] {reason.upper()} ({elapsed}s): {job['title'][:30]}")
-                        update_state(worker_id, status=reason,
-                                     last_action=f"{reason.upper()} ({elapsed}s)")
-                        return reason, duration_ms
-                    add_event(f"[W{worker_id}] FAILED ({elapsed}s): {reason[:30]}")
-                    update_state(worker_id, status="failed",
-                                 last_action=f"FAILED: {reason[:25]}")
-                    return f"failed:{reason}", duration_ms
-            return "failed:unknown", duration_ms
-
-        add_event(f"[W{worker_id}] NO RESULT ({elapsed}s)")
         update_state(worker_id, status="failed", last_action=f"no result ({elapsed}s)")
         return "failed:no_result_line", duration_ms
 
@@ -666,25 +643,34 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 # ---------------------------------------------------------------------------
 
 REVIEW_REASONS = {
-    "captcha",
     "login_issue",
     "account_required",
     "sso_required",
-    "unsafe_permissions",
-    "unsafe_verification",
     "site_blocked",
     "missing_screening_answer",
     "consent_required",
     "submission_uncertain",
-    "already_applied",
     "timeout",
     "no_result_line",
+}
+
+HUMAN_REASONS = {
+    "captcha",
+    "recaptcha",
+    "email_verification",
+    "mobile_verification",
+    "sms_verification",
+    "mfa_required",
+    "identity_verification",
+    "unsafe_verification",
+    "unsafe_permissions",
 }
 
 EXCLUSION_REASONS = {
     "expired",
     "not_eligible_location",
     "not_eligible_salary",
+    "already_applied",
     "not_eligible_work_auth",
     "not_a_job_application",
 }
@@ -699,6 +685,9 @@ REVIEW_PREFIXES = (
 def classify_result(result: str) -> tuple[str, str]:
     status, _, reason = result.partition(":")
     reason = reason or status
+
+    if status == "human_required" or reason in HUMAN_REASONS:
+        return "human_required", reason
 
     if status in {"needs_review", "excluded"}:
         return status, reason
@@ -799,7 +788,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                     duration_ms=duration_ms,
                 )
 
-                if status == "failed":
+                if status in {"failed", "needs_review"}:
                     failed += 1
 
                 update_state(

@@ -124,6 +124,7 @@ _STATUS_STYLES: dict[str, str] = {
     "applied": "bold green",
     "failed": "red",
     "expired": "dim red",
+    "human_required": "yellow",
     "captcha": "magenta",
     "login_issue": "red",
     "done": "bold",
@@ -136,9 +137,9 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
     table = Table(title="ApplyPilot Dashboard", expand=True, show_lines=False)
     table.add_column("W", style="bold", width=3, justify="center")
     table.add_column("Job", min_width=30, max_width=50, no_wrap=True)
-    table.add_column("Status", width=12, justify="center")
+    table.add_column("Status", width=10, justify="center")
     table.add_column("Time", width=6, justify="right")
-    table.add_column("Last Action", min_width=20, max_width=35, no_wrap=True)
+    table.add_column("Last Action", min_width=10, max_width=35, no_wrap=True)
     table.add_column("Processed", width=9, justify="right")
     table.add_column("OK", width=4, justify="right", style="green")
     table.add_column("Fail Att.", width=9, justify="right", style="red")
@@ -183,9 +184,6 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
 
     total_apps = len(application_results)
     total_applied = sum(v == "applied" for v in application_results.values())
-    unique_failed = sum(v == "failed" for v in application_results.values())
-    total_excluded = sum(v == "excluded" for v in application_results.values())
-    total_review = sum(v == "needs_review" for v in application_results.values())
 
     table.add_section()
     table.add_row(
@@ -197,46 +195,63 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
         style="bold",
     )
 
-    rate = (
-        f"{total_applied / total_apps:.1%}"
-        if total_apps and not dry_run
-        else "—"
+    return table
+
+
+def render_summary(*, dry_run: bool = False) -> Table:
+    with _lock:
+        results = _application_results.copy()
+
+    outcomes = (
+        ("applied", "Applied", "green"),
+        ("failed", "Failed", "red"),
+        ("excluded", "Excluded", "white"),
+        ("needs_review", "Needs Review", "magenta"),
+        ("human_required", "Human Required", "yellow"),
     )
 
-    table.caption = (
-        f"Failed: {unique_failed} | "
-        f"Excluded: {total_excluded} | "
-        f"Needs Review: {total_review} | "
-        f"Success Rate: {rate}"
-    )
-    table.caption_justify = "right"
-    table.caption_style = "white"
+    total = len(results)
+    applied = sum(v == "applied" for v in results.values())
+    rate = f"{applied / total:.1%}" if total and not dry_run else "—"
+
+    table = Table(title="Application Summary", expand=False)
+    table.add_column("Outcome", min_width=16)
+    table.add_column("Count", width=8, justify="right")
+
+    for status, label, style in outcomes:
+        count = sum(v == status for v in results.values())
+        table.add_row(label, str(count), style=style)
+
+    if dry_run:
+        table.add_row(
+            "Dry Run",
+            str(sum(v == "dry_run" for v in results.values())),
+        )
+
+    table.add_section()
+    table.add_row("Total", str(total), style="bold")
+    table.add_row("Success Rate", rate, style="white")
 
     return table
 
 
-def render_full(*, dry_run: bool = False) -> Table | Group:
-    """Render the dashboard table plus the recent events panel.
-
-    Returns:
-        A Rich Group (table + events panel) or just the table if no events.
-    """
+def render_full(*, dry_run: bool = False) -> Group:
     table = render_dashboard(dry_run=dry_run)
+    summary = render_summary(dry_run=dry_run)
 
     with _lock:
         event_lines = list(_events)
 
     if event_lines:
-        event_text = Text.from_markup("\n".join(event_lines))
         events_panel = Panel(
-            event_text,
+            Text.from_markup("\n".join(event_lines)),
             title="Recent Events",
             border_style="dim",
             height=min(MAX_EVENTS + 2, len(event_lines) + 2),
         )
-        return Group(table, events_panel)
+        return Group(table, summary, events_panel)
 
-    return table
+    return Group(table, summary)
 
 
 def get_totals() -> dict[str, int | float]:

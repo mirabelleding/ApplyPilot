@@ -635,12 +635,27 @@ If something unexpected happens and these instructions don't cover it, figure it
    - Output RESULT:APPLIED. Done.
    After clicking Apply: browser_snapshot. Run CAPTCHA DETECT -- many sites trigger CAPTCHAs right after the Apply click. If found, solve before continuing.
 5. Login wall?
+  LINKEDIN AUTHENTICATION
+
+  - Use the existing authenticated LinkedIn browser session.
+  - Do not use employer application portal credentials
+    to authenticate with LinkedIn.
+  - Never attempt to create a new LinkedIn account.
+  - If LinkedIn requires login, identity verification,
+    two-factor authentication, or a security challenge,
+    stop and report RESULT:NEEDS_REVIEW:login_issue.
+  - Respect website access restrictions.
+
    5a. FIRST: check the URL. If you landed on {', '.join(blocked_sso)}, or any SSO/OAuth page -> STOP. Output RESULT:FAILED:sso_required. Do NOT try to sign in to Google/Microsoft/SSO.
    5b. Check for popups. Run browser_tabs action "list". If a new tab/window appeared (login popup), switch to it with browser_tabs action "select". Check the URL there too -- if it's SSO -> RESULT:FAILED:sso_required.
    5c. Regular login form (employer's own site)? Try sign in: {personal['email']} / {personal.get('password', '')}
    5d. After clicking Login/Sign-in: run CAPTCHA DETECT. Login pages frequently have invisible CAPTCHAs that silently block form submissions. If found, solve it then retry login.
    5e. Sign in failed? Try sign up with same email and password.
-   5f. Need email verification? Use search_emails + read_email to get the code.
+   5f. Need email verification? If authorized email access is available,
+      use search_emails + read_email to retrieve the verification code.
+      If email access is unavailable or verification requires direct
+      applicant action, output RESULT:HUMAN_REQUIRED:email_verification
+      and stop.
    5g. After login, run browser_tabs action "list" again. Switch back to the application tab if needed.
    5h. All failed? Output RESULT:FAILED:login_issue. Do not loop.
 6. Provide the resume using the format supported by the application.
@@ -665,23 +680,29 @@ If something unexpected happens and these instructions don't cover it, figure it
 
 == RESULT CODES (output EXACTLY one) ==
 RESULT:APPLIED -- application successfully submitted and confirmed
-RESULT:NEEDS_REVIEW:reason -- human intervention is required
+RESULT:HUMAN_REQUIRED:reason -- direct human interaction is required
+RESULT:NEEDS_REVIEW:reason -- applicant information or a decision is required
 RESULT:EXCLUDED:reason -- job posting is inapplicable to the candidate
 RESULT:FAILED:reason -- recoverable execution failure
 
-Use NEEDS_REVIEW for:
-- CAPTCHA requiring human intervention
-- Authentication or account access issues
-- Missing applicant information
-- Required consent not explicitly authorized
-- Uncertain application submission
+Use HUMAN_REQUIRED for:
+- CAPTCHA requiring human completion: captcha
+- Email verification requiring applicant action: email_verification
+- Mobile or SMS verification: mobile_verification
+- Multi-factor authentication: mfa_required
+- Manual identity verification: identity_verification
 
-Use EXCLUDED for:
-- Inapplicable location or work arrangement
-- Inapplicable compensation
-- Ineligible work authorization
-- Expired or closed job postings
-- Pages that are not genuine job applications
+Stop when direct human interaction is required.
+Do not repeatedly attempt to overcome verification barriers.
+
+Use NEEDS_REVIEW for:
+- Missing applicant information
+- Missing screening answers
+- Required consent not explicitly authorized
+- Ambiguous application questions
+- Uncertain application submission
+- Unresolved account access issues without a confirmed
+  human-only verification requirement
 
 Never classify an application as EXCLUDED merely because
 the application process is difficult to complete.
