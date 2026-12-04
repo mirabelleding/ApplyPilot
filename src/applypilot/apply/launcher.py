@@ -44,6 +44,7 @@ from applypilot.apply.dashboard import (
     init_worker,
     record_application_result,
     render_full,
+    reset_dashboard,
     update_state,
 )
 from applypilot.database import get_connection
@@ -774,7 +775,6 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
             result, duration_ms = run_job(job, port=port, worker_id=worker_id,
                                             model=model, dry_run=dry_run,
                                             agent=agent)
-
             if result == "skipped":
                 release_lock(job["url"])
                 add_event(f"[W{worker_id}] Skipped: {job['title'][:30]}")
@@ -783,10 +783,12 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
             elif result == "applied":
                 mark_result(job["url"], "applied", duration_ms=duration_ms)
                 applied += 1
+                status = "dry_run" if dry_run else "applied"
+
                 update_state(
                     worker_id,
                     jobs_applied=applied,
-                    jobs_done=applied + failed,
+                    jobs_done=jobs_done + 1,
                 )
 
             else:
@@ -797,19 +799,21 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                     duration_ms=duration_ms,
                 )
 
-                failed += 1
+                if status == "failed":
+                    failed += 1
+
                 update_state(
                     worker_id,
                     status=status,
                     last_action=reason,
                     jobs_failed=failed,
-                    jobs_done=applied + failed,
+                    jobs_done=jobs_done + 1,
                 )
 
             record_application_result(
                 worker_id,
                 job["url"],
-                applied=result == "applied" and not dry_run,
+                status=status,
             )
 
         except KeyboardInterrupt:
@@ -828,7 +832,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
             record_application_result(
                 worker_id,
                 job["url"],
-                applied=False,
+                status="failed",
             )
         finally:
             if chrome_proc:
@@ -879,6 +883,8 @@ def main(limit: int = 1, target_url: str | None = None,
         effective_limit = limit
         mode_label = f"{limit} jobs"
 
+    reset_dashboard()
+
     # Initialize dashboard for all workers
     for i in range(workers):
         init_worker(i)
@@ -919,17 +925,6 @@ def main(limit: int = 1, target_url: str | None = None,
             refresh_per_second=2,
             screen=False,
         ) as live:
-            # Daemon thread for display refresh only (no business logic)
-            _dashboard_running = True
-
-            def _refresh():
-                while _dashboard_running:
-                    live.update(render_full())
-                    time.sleep(0.5)
-
-            refresh_thread = threading.Thread(target=_refresh, daemon=True)
-            refresh_thread.start()
-
             if workers == 1:
                 # Single worker — run directly in main thread
                 total_applied, total_failed = worker_loop(

@@ -36,11 +36,12 @@ class WorkerState:
     jobs_done: int = 0
     total_cost: float = 0.0
     log_file: Path | None = None
-    application_results: dict[str, bool] = field(default_factory=dict)
+    application_results: dict[str, str] = field(default_factory=dict)
 
 
 # Module-level state (thread-safe via _lock)
 _worker_states: dict[int, WorkerState] = {}
+_application_results: dict[str, str] = {}
 _events: list[str] = []
 _lock = threading.Lock()
 MAX_EVENTS = 8
@@ -93,12 +94,23 @@ def record_application_result(
     worker_id: int,
     url: str,
     *,
-    applied: bool,
+    status: str,
 ) -> None:
     with _lock:
         results = _worker_states[worker_id].application_results
-        results[url] = applied or results.get(url, False)
 
+        if results.get(url) != "applied":
+            results[url] = status
+
+        if _application_results.get(url) != "applied":
+            _application_results[url] = status
+
+
+def reset_dashboard() -> None:
+    with _lock:
+        _worker_states.clear()
+        _application_results.clear()
+        _events.clear()
 
 # ---------------------------------------------------------------------------
 # Rendering
@@ -137,9 +149,8 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
             replace(s, application_results=s.application_results.copy())
             for s in sorted(_worker_states.values(), key=lambda s: s.worker_id)
         ]
+        application_results = _application_results.copy()
 
-    processed_urls: set[str] = set()
-    successful_urls: set[str] = set()
     total_failed = 0
     total_cost = 0.0
 
@@ -162,20 +173,19 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
             elapsed,
             s.last_action[:35] if s.last_action else "",
             str(len(s.application_results)),
-            str(sum(s.application_results.values())),
+            str(sum(v == "applied" for v in s.application_results.values())),
             str(s.jobs_failed),
             f"${s.total_cost:.3f}" if s.total_cost else "",
         )
 
-        processed_urls.update(s.application_results)
-        successful_urls.update(
-            url for url, applied in s.application_results.items() if applied
-        )
         total_failed += s.jobs_failed
         total_cost += s.total_cost
 
-    total_apps = len(processed_urls)
-    total_applied = len(successful_urls)
+    total_apps = len(application_results)
+    total_applied = sum(v == "applied" for v in application_results.values())
+    unique_failed = sum(v == "failed" for v in application_results.values())
+    total_excluded = sum(v == "excluded" for v in application_results.values())
+    total_review = sum(v == "needs_review" for v in application_results.values())
 
     table.add_section()
     table.add_row(
@@ -187,13 +197,19 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
         style="bold",
     )
 
+    eligible = total_applied + unique_failed
+
     rate = (
-        f"{total_applied / total_apps:.1%}"
-        if total_apps and not dry_run
+        f"{total_applied / eligible:.1%}"
+        if eligible and not dry_run
         else "—"
     )
 
-    table.caption = f"Success Rate: {rate}"
+    table.caption = (
+        f"Excluded: {total_excluded} | "
+        f"Needs Review: {total_review} | "
+        f"Success Rate: {rate}"
+    )
     table.caption_justify = "right"
     table.caption_style = "white"
 
