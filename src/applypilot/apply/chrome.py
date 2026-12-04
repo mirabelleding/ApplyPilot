@@ -227,8 +227,6 @@ def launch_chrome(worker_id: int, port: int | None = None,
         "--disable-save-password-bubble",
         "--disable-popup-blocking",
         # Block dangerous permissions at browser level
-        "--use-fake-device-for-media-stream",
-        "--use-fake-ui-for-media-stream",
         "--deny-permission-prompts",
         "--disable-notifications",
     ]
