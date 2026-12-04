@@ -196,7 +196,18 @@ def apply(
 
     import os
 
-    backend = get_agent_backend(agent if agent != "auto" else None, model=model)
+    application = config.SETTINGS.get("application", {})
+
+    configured_agent = application.get("agent", "auto")
+    selected_agent = configured_agent if agent == "auto" else agent
+
+    if model is None and selected_agent == configured_agent:
+        model = application.get("model")
+
+    backend = get_agent_backend(
+        selected_agent if selected_agent != "auto" else None,
+        model=model,
+    )
     os.environ["APPLYPILOT_AGENT"] = backend.name
 
     # Check 1: Tier 3 required (agent CLI + Chrome)
