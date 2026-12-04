@@ -79,8 +79,8 @@ def _build_profile_summary(profile: dict) -> str:
         "Age 18+: Yes",
         "Background Check: Yes",
         "Felony: No",
-        "Previously Worked Here: No",
-        "How Heard: Online Job Board",
+        "How Heard: Select the closest truthful available option ",
+        "based on the job's discovery source.",
     ])
 
     # EEO
@@ -189,6 +189,11 @@ Hard facts -> answer truthfully from the profile. No guessing. This includes:
   - Work authorization: {work_auth.get('legally_authorized_to_work', 'see profile')}
   - Citizenship, clearance, licenses, certifications: answer from profile only
   - Criminal/background: answer from profile only
+  - Previous employment: Compare the employer, including relevant
+    subsidiaries and affiliates, against the applicant's employment
+    history in the resume and profile. If prior employment is established,
+    answer Yes. If the information is insufficient, request clarification
+    rather than assume.
 
 Skills and tools -> be confident. This candidate is a {target_role} with {years} years experience. If the question asks "Do you have experience with [tool]?" and it's in the same domain (DevOps, backend, ML, cloud, automation), answer YES. Software engineers learn tools fast. Don't sell short.
 
@@ -623,6 +628,14 @@ RESULT:FAILED:reason -- any other failure (brief reason)
 - Validation errors after submit? Take BOTH snapshot AND screenshot. Snapshot shows text errors, screenshot shows red-highlighted fields. Fix all, retry.
 - Honeypot fields (hidden, "leave blank"): skip them.
 - Format-sensitive fields: read the placeholder text, match it exactly.
+- Dropdown and radio button answers do not require exact textual
+  matches with the applicant profile.
+- Select the closest semantically equivalent available option.
+- For referral-source questions, use the actual job discovery
+  source when available, or an appropriate broader category.
+- Inspect nested dropdown options before declaring a field unfillable.
+- Do not fail an application solely because an exact label is unavailable.
+- If no truthful equivalent exists, request manual intervention.
 
 {captcha_section}
 
