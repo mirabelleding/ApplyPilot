@@ -437,10 +437,13 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     if txt_path and txt_path.exists():
         resume_text = txt_path.read_text(encoding="utf-8")
 
+    worker_dir = reset_worker_dir(worker_id)
+
     # Build the prompt
     agent_prompt = prompt_mod.build_prompt(
         job=job,
         tailored_resume=resume_text,
+        worker_dir=worker_dir,
         save_page=save_page,
         dry_run=dry_run,
     )
@@ -455,8 +458,6 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     env = os.environ.copy()
     env.pop("CLAUDECODE", None)
     env.pop("CLAUDE_CODE_ENTRYPOINT", None)
-
-    worker_dir = reset_worker_dir(worker_id)
 
     cmd, last_message_path = _build_agent_command(
         backend.name,
@@ -661,6 +662,9 @@ REVIEW_REASONS = {
     "submission_uncertain",
     "timeout",
     "no_result_line",
+    "missing_referral_source",
+    "authentication_or_account_access",
+    "ambiguous_location",
 }
 
 HUMAN_REASONS = {
@@ -682,6 +686,8 @@ EXCLUSION_REASONS = {
     "already_applied",
     "not_eligible_work_auth",
     "not_a_job_application",
+    "not_eligible_employment_type",
+    "not_eligible_work_schedule",
 }
 
 REVIEW_PREFIXES = (
@@ -872,19 +878,22 @@ def archive_review(
     worker_id: int,
     job: dict,
 ) -> None:
+    source = next(worker_dir.rglob("review.png"), None)
+
+    if source is None:
+        logger.warning("Review capture not found")
+        return
+
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     title = re.sub(r"[^\w-]+", "_", job["title"])[:60]
-    stem = f"{timestamp}_w{worker_id}_{title}"
+    company = re.sub(r"[^\w-]+", "_", job.get("site") or "unknown")[:40]
+    filename = f"{timestamp}_w{worker_id}_{company}_{title}.png"
 
     config.REVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
-    for suffix in (".png", ".md"):
-        source = next(worker_dir.rglob(f"review{suffix}"), None)
-
-        if source is not None:
-            shutil.move(source, config.REVIEW_DIR / f"{stem}{suffix}")
-        else:
-            logger.warning("Review capture not found: review%s", suffix)
+    destination = config.REVIEW_DIR / filename
+    shutil.move(source, destination)
+    logger.info("Review saved: %s", destination)
 
 
 # ---------------------------------------------------------------------------

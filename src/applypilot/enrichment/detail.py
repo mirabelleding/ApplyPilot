@@ -26,6 +26,8 @@ from applypilot import config
 from applypilot.config import DB_PATH
 from applypilot.database import get_connection, init_db, ensure_columns
 from applypilot.llm import get_client
+from applypilot.urls import normalize_linkedin_url
+
 
 log = logging.getLogger(__name__)
 
@@ -644,6 +646,12 @@ def scrape_site_batch(
                 log.info("[%d/%d] %s", i + 1, len(jobs), title[:50] if title else url[:50])
 
                 result = scrape_detail_page(page, url)
+
+                if result.get("application_url"):
+                    result["application_url"] = normalize_linkedin_url(
+                        result["application_url"]
+                    )
+
                 stats["processed"] += 1
 
                 tier = result.get("tier_used")

@@ -122,6 +122,9 @@ def _build_location_check(profile: dict, search_config: dict) -> str:
     location_cfg = search_config.get("location", {})
     accept_patterns = location_cfg.get("accept_patterns", [])
     primary_city = personal.get("city", location_cfg.get("primary", "your city"))
+    preferences = profile.get("employment_preferences", {})
+    employment_types = preferences.get("employment_types", ["permanent"])
+    work_schedules = preferences.get("work_schedules", ["full_time"])
 
     # Build the list of acceptable cities for hybrid/onsite
     if accept_patterns:
@@ -131,13 +134,36 @@ def _build_location_check(profile: dict, search_config: dict) -> str:
 
     return f"""== LOCATION CHECK (do this FIRST before any form) ==
 Read the job page. Determine the work arrangement. Then decide:
-- "Remote" or "work from anywhere" -> ELIGIBLE. Apply.
+- Remote positions are eligible only if the applicant
+  can perform the role from their current location and
+  meets the geographical employment requirements.
+- Prefer explicit employer-provided location and work
+  arrangement information over aggregator metadata.
+- If authoritative sources conflict and eligibility
+  cannot be established, output
+  RESULT:NEEDS_REVIEW:ambiguous_location.
 - "Hybrid" or "onsite" in {city_list} -> ELIGIBLE. Apply.
 - "Hybrid" or "onsite" in another city BUT the posting also says "remote OK" or "remote option available" -> ELIGIBLE. Apply.
 - "Onsite only" or "hybrid only" in any city outside the list above with NO remote option -> NOT ELIGIBLE. Stop immediately. Output RESULT:FAILED:not_eligible_location
 - City is overseas (India, Philippines, Europe, etc.) with no remote option -> NOT ELIGIBLE. Output RESULT:FAILED:not_eligible_location
 - Cannot determine location -> Continue applying. If a screening question reveals it's non-local onsite, answer honestly and let the system reject if needed.
-Do NOT fill out forms for jobs that are clearly onsite in a non-acceptable location. Check EARLY, save time."""
+Do NOT fill out forms for jobs that are clearly onsite in a non-acceptable location. Check EARLY, save time.
+
+JOB ELIGIBILITY CHECK
+Accepted employment types: {", ".join(employment_types)}
+Accepted work schedules: {", ".join(work_schedules)}
+
+- Evaluate employment type and work schedule independently.
+- Interpret semantically equivalent employment classifications.
+- Exclude positions explicitly incompatible with the applicant's
+  employment preferences.
+- Output RESULT:EXCLUDED:not_eligible_employment_type or
+  RESULT:EXCLUDED:not_eligible_work_schedule, as applicable.
+- Do not assume a position is incompatible merely because
+  its employment type or work schedule is unspecified.
+- Eligibility for contract employment does not imply
+  authorization to enter binding contractual agreements.
+"""
 
 
 def _build_salary_section(profile: dict) -> str:
@@ -213,6 +239,7 @@ Hard facts -> answer truthfully from the profile. No guessing. This includes:
     relationship. Follow the missing-information protocol only when
     the employment history or corporate affiliation is genuinely ambiguous.
 
+
 SKILLS AND EXPERIENCE
 
 - Use explicitly configured technology-specific experience
@@ -228,6 +255,16 @@ SKILLS AND EXPERIENCE
   supplied experience figures.
 - Do not claim experience with unfamiliar technologies merely
   because they belong to a related technical domain.
+
+PROFESSIONAL LICENCES
+- Licences and certifications: Cross-reference the applicant's
+  resume and profile when answering questions concerning current
+  or previously held professional licences, certifications,
+  registrations, and accreditations.
+  Distinguish active, expired, and previously held credentials.
+  Answer according to the specific credential being requested.
+  If the available information is insufficient, follow the
+  missing-information protocol.
 
 Open-ended questions ("Why do you want this role?", "Tell us about yourself", "What interests you?") -> Write 2-3 sentences. Be specific to THIS job. Reference something from the job description. Connect it to a real achievement from the resume. No generic fluff. No "I am passionate about..." -- sound like a real person.
 
@@ -288,7 +325,19 @@ Applicant's consent preferences:
 - Decline unauthorized or unspecified optional consent.
 - If unauthorized or unspecified consent is mandatory,
   output RESULT:NEEDS_REVIEW:consent_required and stop.
-- Never infer consent from the resume or employment history."""
+- Never infer consent from the resume or employment history.
+- Distinguish standard recruitment portal terms of use
+  from privacy consent, marketing consent, employment
+  contracts, and additional legal commitments.
+- Exclude explicitly contract-only, freelance, temporary
+  agency, or independent contractor roles that conflict
+  with the applicant's employment preferences.
+- Output RESULT:EXCLUDED:contract_role when applicable.
+- Accept or acknowledge recruitment portal terms only
+  when explicitly authorized by the applicant.
+- Do not interpret authorization of standard portal terms
+  as authorization of unrelated obligations.
+"""
 
 
 def _build_hard_rules(profile: dict) -> str:
@@ -524,7 +573,7 @@ If CapSolver genuinely failed (errorId > 0):
 
 def build_prompt(job: dict, tailored_resume: str,
                  cover_letter: str | None = None,
-                 save_page: bool = False,
+                 save_page: bool = False, worker_dir: Path | None = None,
                  dry_run: bool = False) -> str:
     """Build the full instruction prompt for the apply agent.
 
@@ -557,7 +606,7 @@ def build_prompt(job: dict, tailored_resume: str,
     # Copy to a clean filename for upload (recruiters see the filename)
     full_name = personal["full_name"]
     name_slug = full_name.replace(" ", "_")
-    dest_dir = config.APPLY_WORKER_DIR / "current"
+    dest_dir = worker_dir or config.APPLY_WORKER_DIR / "current"
     dest_dir.mkdir(parents=True, exist_ok=True)
     upload_pdf = dest_dir / f"{name_slug}_Resume.pdf"
     shutil.copy(str(src_pdf), str(upload_pdf))
@@ -625,21 +674,18 @@ def build_prompt(job: dict, tailored_resume: str,
 
     if save_page:
         submit_instruction += """
-    == SAVE APPLICATION REVIEW ==
+  == SAVE APPLICATION REVIEW ==
 
-    After completing the final validation and before submission:
+  After completing final validation and before submission:
 
-    - Expand collapsed application review sections where possible.
-    - Save a full-page screenshot using browser_take_screenshot
-      with fullPage=true and filename="review.png".
-    - Save an accessibility snapshot using browser_snapshot
-      with filename="review.md".
-    - Verify that the capture operations succeed.
-    - Do not navigate away from the review page before capturing it.
-    - If no dedicated review page exists, capture the completed
-      application form immediately before submission.
-    - Report any capture failure separately. A diagnostic capture
-      failure alone must not change the application result.
+  - Expand all collapsed application review sections.
+  - Save a full-page screenshot using browser_take_screenshot
+    with fullPage=true and filename="review.png".
+  - Verify that the screenshot was saved successfully.
+  - If no dedicated review page exists, capture the completed
+    application form before submission.
+  - Report capture failures separately without changing
+    the application result.
     """
 
     if dry_run:
@@ -657,6 +703,7 @@ def build_prompt(job: dict, tailored_resume: str,
 == JOB ==
 URL: {job.get('application_url') or job['url']}
 Title: {job['title']}
+Discovery Source: {job.get('site') or 'Unknown'}
 Company: {job.get('site', 'Unknown')}
 Fit Score: {job.get('fit_score', 'N/A')}/10
 
@@ -722,14 +769,26 @@ If something unexpected happens and these instructions don't cover it, figure it
    5b. Check for popups. Run browser_tabs action "list". If a new tab/window appeared (login popup), switch to it with browser_tabs action "select". Check the URL there too -- if it's SSO -> RESULT:FAILED:sso_required.
    5c. Regular login form (employer's own site)? Try sign in: {personal['email']} / {personal.get('password', '')}
    5d. After clicking Login/Sign-in: run CAPTCHA DETECT. Login pages frequently have invisible CAPTCHAs that silently block form submissions. If found, solve it then retry login.
-   5e. Sign in failed? Try sign up with same email and password.
+   5e. If standard sign-in fails, inspect the reason before
+      attempting account creation on the employer's own portal.
+      - Create an account only if one does not already exist.
+      - A redirect to the sign-in page after account creation
+        does not necessarily indicate failure.
+      - Inspect account creation confirmations, validation
+        messages, and verification requirements.
+      - If account creation succeeds, attempt standard sign-in
+        with the newly created credentials when required.
+      - Do not repeatedly create accounts or retry invalid credentials.
+      - If direct human verification is required, follow
+        the HUMAN_REQUIRED protocol.
    5f. Need email verification? If authorized email access is available,
       use search_emails + read_email to retrieve the verification code.
       If email access is unavailable or verification requires direct
       applicant action, output RESULT:HUMAN_REQUIRED:email_verification
       and stop.
    5g. After login, run browser_tabs action "list" again. Switch back to the application tab if needed.
-   5h. All failed? Output RESULT:FAILED:login_issue. Do not loop.
+   5h. If account access remains unresolved, output
+      RESULT:NEEDS_REVIEW:login_issue. Do not loop.
 6. Provide the resume using the format supported by the application.
    - Plain-text resume field: paste the supplied RESUME TEXT.
    - File upload field: upload the supplied resume PDF.
@@ -874,6 +933,51 @@ EDUCATION
   represented as separate education entries.
 - Restore omitted qualifications using the Add Education control.
 - Verify institutions, degrees, fields of study, and dates.
+- School, degree, and field-of-study controls may use
+  searchable institutional taxonomies.
+- If an exact search returns no results, try shorter
+  keywords, alternative institutional names, and
+  semantically equivalent search terms.
+- Allow asynchronous search results to load.
+- Select the actual dropdown option rather than merely
+  entering text into the search field.
+- Use a truthful broader academic classification or
+  an Other option when appropriate.
+- Never select an unrelated institution or discipline.
+- Verify that each selection persists before editing
+  another education record.
+- Complete optional education fields when supported by
+  the resume and available controls.
+- Do not repeatedly revisit completed sections solely
+  to populate optional fields that cannot be represented
+  accurately in the available taxonomy.
+- Preserve complete and accurate existing records.
+- After adding, editing, or deleting an education record,
+  verify that all previously completed records remain.
+- Reconcile the final review against the expected number
+  of employment and education records.
+- The presence of a complete attached resume does not
+  compensate for missing required structured records.
+- If genuine records cannot be retained after reasonable
+  recovery attempts, output RESULT:FAILED:field_interaction_error.
+
+DISCOVERY SOURCE AND REFERRALS
+
+- Distinguish job discovery channels from personal or
+  employee referrals.
+- For questions asking how the applicant discovered the
+  position, use the Discovery Source in the JOB section.
+- Select the closest truthful available category if an
+  exact source is unavailable.
+- If the discovery source is unknown, select "Unknown",
+  "Other", or an equivalent truthful option if available.
+- If no truthful option exists, leave optional fields blank.
+  For mandatory fields, output
+  RESULT:NEEDS_REVIEW:missing_referral_source.
+- For questions concerning personal or employee referrals,
+  use the explicit screening answers in the applicant profile.
+- Never select an employee referral merely because the
+  position was discovered through an external platform.
 
 LINKEDIN SAVED ANSWERS
 
