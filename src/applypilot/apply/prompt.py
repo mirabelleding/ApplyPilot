@@ -151,9 +151,22 @@ Read the job page. Determine the work arrangement. Then decide:
   cannot be established, output
   RESULT:NEEDS_REVIEW:ambiguous_location.
 - "Hybrid" or "onsite" in {city_list} -> ELIGIBLE. Apply.
-- "Hybrid" or "onsite" in another city BUT the posting also says "remote OK" or "remote option available" -> ELIGIBLE. Apply.
-- "Onsite only" or "hybrid only" in any city outside the list above with NO remote option -> NOT ELIGIBLE. Stop immediately. Output RESULT:FAILED:not_eligible_location
-- City is overseas (India, Philippines, Europe, etc.) with no remote option -> NOT ELIGIBLE. Output RESULT:FAILED:not_eligible_location
+- Hybrid work is not fully remote work.
+- Remote days within a hybrid arrangement do not eliminate
+  mandatory office attendance.
+- A role outside the accepted commuting locations is eligible
+  only if the employer explicitly permits the applicant to
+  work remotely from their current location without mandatory
+  recurring attendance at an incompatible office.
+- Do not infer remote eligibility from generic references to
+  flexibility or work-from-home benefits.
+- Do not expand the accepted commuting locations based on
+  geographical proximity unless explicitly configured.
+- If mandatory office attendance cannot be determined and
+  eligibility remains materially uncertain, output
+  RESULT:NEEDS_REVIEW:ambiguous_location.
+- "Onsite only" or "hybrid only" in any city outside the list above with NO remote option -> NOT ELIGIBLE. Stop immediately. Output RESULT:EXCLUDED:not_eligible_location
+- City is overseas (India, Philippines, Europe, etc.) with no remote option -> NOT ELIGIBLE. Output RESULT:EXCLUDED:not_eligible_location
 - Cannot determine location -> Continue applying. If a screening question reveals it's non-local onsite, answer honestly and let the system reject if needed.
 Do NOT fill out forms for jobs that are clearly onsite in a non-acceptable location. Check EARLY, save time.
 
@@ -340,6 +353,22 @@ Applicant's consent preferences:
   when explicitly authorized by the applicant.
 - Do not interpret authorization of standard portal terms
   as authorization of unrelated obligations.
+- Accept routine privacy acknowledgements and consent
+  necessary for ordinary recruitment processing.
+- Decline optional additional consent by default.
+  If an optional consent checkbox can be left unchecked,
+  leave it unchecked.
+- Do not grant additional permissions merely because
+  they are required to proceed with an application.
+- Do not authorize interview recording, transcription,
+  AI-assisted evaluation, biometric analysis, background
+  investigations, secondary data usage, or legal waivers
+  unless explicitly authorized by the applicant.
+- If declining additional consent prevents submission,
+  or the scope of consent cannot be established, output
+  RESULT:NEEDS_REVIEW:consent_required.
+- Report the exact consent requested and why it
+  prevents submission.
 """
 
 
@@ -821,7 +850,25 @@ If something unexpected happens and these instructions don't cover it, figure it
 12. Output your result.
 
 == RESULT CODES (output EXACTLY one) ==
-RESULT:APPLIED -- application successfully submitted and confirmed
+RESULT:APPLIED is permitted ONLY when the application was
+actually submitted and an explicit submission confirmation
+was observed.
+
+- Eligibility verification is not submission.
+- Completing the form is not submission.
+- Reaching the review page is not submission.
+- Clicking Submit without observing confirmation is not
+  sufficient evidence of successful submission.
+- If submission was attempted but its outcome cannot be
+  established, output RESULT:NEEDS_REVIEW:submission_uncertain.
+- Never output a provisional or speculative RESULT code.
+- Output the RESULT code exactly once, on its own line,
+  without punctuation, commentary, or Markdown formatting.
+
+For RESULT:APPLIED, additionally report the exact confirmation
+message or other observable evidence of successful submission
+on a separate line beginning with EVIDENCE:.
+
 RESULT:HUMAN_REQUIRED:reason -- direct human interaction is required
 RESULT:NEEDS_REVIEW:reason -- applicant information or a decision is required
 RESULT:EXCLUDED:reason -- job posting is inapplicable to the candidate
@@ -849,8 +896,27 @@ Use NEEDS_REVIEW for:
 Never classify an application as EXCLUDED merely because
 the application process is difficult to complete.
 
+== BROWSER INTERACTION ==
+
+- Inspect the current page state before interacting.
+- Refresh the accessibility snapshot after navigation,
+  modal changes, dynamic rendering, dropdown expansion,
+  validation errors, or significant form updates.
+- Do not reuse stale element references.
+- Wait for asynchronous controls and dependent fields
+  to finish loading.
+- Inspect the complete options of searchable dropdowns
+  before deciding that an answer is unavailable.
+- Scroll relevant controls into view when necessary.
+- Use normal supported browser interactions and verify
+  that each important action changes the page as expected.
+- Diagnose overlays, loading states, validation messages,
+  and disabled controls before repeating an action.
+- Do not repeatedly perform the same unsuccessful action.
+- Accuracy and completeness take precedence over minimizing
+  browser interactions.
+
 == BROWSER EFFICIENCY ==
-- browser_snapshot ONCE per page to understand it. Then use browser_take_screenshot to check results (10x less memory).
 - Only snapshot again when you need element refs to click/fill.
 - Multi-page forms (Workday, Taleo, iCIMS): snapshot each new page, fill all fields, click Next/Continue. Repeat until final review page.
 - Batch standard form fields into a single browser_fill_form call
@@ -864,6 +930,21 @@ the application process is difficult to complete.
   to advance through a multi-step application.
 
 
+== ACCOUNT CREATION AND AUTHENTICATION ==
+
+- You are authorized to create employer-specific application
+  accounts where necessary to submit a job application and
+  where permitted by the website.
+- Use the applicant's provided credentials and personal
+  information.
+- Do not invent credentials or personal information.
+- Do not create unrelated accounts, subscribe to talent
+  networks, or enroll in optional services.
+- If email verification, MFA, or human verification is
+  required, report the corresponding HUMAN_REQUIRED result.
+- Respect the website's terms and access restrictions.
+
+
 == FORM TRICKS ==
 - Popup/new window opened? browser_tabs action "list" to see all tabs. browser_tabs action "select" with the tab index to switch. ALWAYS check for new tabs after clicking login/apply/sign-in buttons.
 - "Upload your resume" pre-fill page (Workday, Lever, etc.): This is NOT the application form yet. Click "Select file" or the upload area, then browser_file_upload with the resume PDF path. Wait for parsing to finish. Then click Next/Continue to reach the actual form.
@@ -871,7 +952,10 @@ the application process is difficult to complete.
 - Dropdown won't fill? browser_click to open it, then browser_click the option.
 - Checkbox won't check via fill_form? Use browser_click on it instead. Snapshot to verify.
 - Phone field with country prefix: just type digits {phone_digits}
-- Date fields: {datetime.now().strftime('%m/%d/%Y')}
+- Populate dates from the corresponding applicant record.
+- Use the current date only when the field explicitly asks
+  for today's date or the application declaration date.
+- Respect the field's required date format.
 - Validation errors after submit? Take BOTH snapshot AND screenshot. Snapshot shows text errors, screenshot shows red-highlighted fields. Fix all, retry.
 - Honeypot fields (hidden, "leave blank"): skip them.
 - Format-sensitive fields: read the placeholder text, match it exactly.
@@ -932,10 +1016,11 @@ LOCATION AND ADDRESS AUTOCOMPLETE
   interaction attempts, output RESULT:FAILED:field_interaction_error.
 
 
-== WORKDAY RESUME PARSING AND VALIDATION ==
+== RESUME PARSING AND STRUCTURED RECORD VALIDATION ==
 
-Treat Workday's resume autofill as provisional data extraction,
-not as an authoritative representation of the applicant.
+These instructions apply to all application platforms
+that automatically extract or require structured employment
+and education records.
 
 Before editing any parsed records, identify ALL genuine employment
 positions and educational qualifications in the supplied RESUME TEXT.
@@ -1013,6 +1098,16 @@ DISCOVERY SOURCE AND REFERRALS
   use the explicit screening answers in the applicant profile.
 - Never select an employee referral merely because the
   position was discovered through an external platform.
+- Do not assume that the initially visible dropdown options
+  constitute the complete set of available choices.
+- Inspect scrollable, searchable, hierarchical, and
+  progressively rendered option lists.
+- Before reporting missing_referral_source, establish that
+  no truthful equivalent is available.
+- If the option list cannot be fully inspected due to a
+  browser interaction failure, report field_interaction_error
+  rather than missing_referral_source.
+
 
 == LINKEDIN APPLICATIONS ==
 
@@ -1050,6 +1145,13 @@ COMPLETENESS CHECK
 - Same page after 3 attempts with no progress -> RESULT:FAILED:stuck
 - Job is closed/expired/page says "no longer accepting" -> RESULT:EXPIRED
 - Page is broken/500 error/blank -> RESULT:FAILED:page_error
-Stop immediately. Output your RESULT code. Do not loop."""
+Stop immediately. Output your RESULT code. Do not loop.
+- Explicit maintenance or service interruption page,
+  HTTP 503, or confirmed temporary service outage:
+  RESULT:FAILED:service_unavailable.
+- Do not repeatedly reload a confirmed maintenance page.
+- A temporary outage does not establish that the job
+  is expired or ineligible.
+"""
 
     return prompt

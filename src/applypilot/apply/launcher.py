@@ -18,11 +18,10 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from rich import get_console
-from rich.console import Console
 from rich.live import Live
 
 from applypilot import config
@@ -106,25 +105,21 @@ def _make_codex_overrides(cdp_port: int) -> list[str]:
 # Database operations
 # ---------------------------------------------------------------------------
 
-def acquire_job(target_url: str | None = None, min_score: int = 7,
-                worker_id: int = 0) -> dict | None:
-    """Atomically acquire the next job to apply to.
-
-    Args:
-        target_url: Apply to a specific URL instead of picking from queue.
-        min_score: Minimum fit_score threshold.
-        worker_id: Worker claiming this job (for tracking).
-
-    Returns:
-        Job dict or None if the queue is empty.
-    """
+def acquire_job(
+    target_url: str | None = None,
+    min_score: int = 7,
+    worker_id: int = 0,
+) -> dict | None:
+    """Atomically acquire the next eligible job from the application queue."""
     tailor_resume = config.TAILOR_RESUME
     conn = get_connection()
+
     try:
         conn.execute("BEGIN IMMEDIATE")
 
         if target_url:
             like = f"%{target_url.split('?')[0].rstrip('/')}%"
+
             row = conn.execute("""
                 SELECT url, title, site, application_url, tailored_resume_path,
                        fit_score, location, full_description, cover_letter_path
@@ -133,57 +128,88 @@ def acquire_job(target_url: str | None = None, min_score: int = 7,
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND (apply_status IS NULL OR apply_status = 'failed')
                 LIMIT 1
-            """, (target_url, target_url, like, like, tailor_resume)).fetchone()
+            """, (
+                target_url, target_url, like, like, tailor_resume
+            )).fetchone()
+
         else:
             blocked_sites, blocked_patterns = _load_blocked()
-            # Build parameterized filters to avoid SQL injection
-            params: list = [min_score]
+
+            retry_before = (
+                datetime.now(timezone.utc) - timedelta(minutes=30)
+            ).isoformat()
+
+            params: list = [
+                tailor_resume,
+                retry_before,
+                config.DEFAULTS["max_apply_attempts"],
+                min_score,
+            ]
+
             site_clause = ""
             if blocked_sites:
                 placeholders = ",".join("?" * len(blocked_sites))
                 site_clause = f"AND site NOT IN ({placeholders})"
                 params.extend(blocked_sites)
+
             url_clauses = ""
             if blocked_patterns:
-                url_clauses = " ".join("AND url NOT LIKE ?" for _ in blocked_patterns)
+                url_clauses = " ".join(
+                    "AND url NOT LIKE ?" for _ in blocked_patterns
+                )
                 params.extend(blocked_patterns)
+
             row = conn.execute(f"""
                 SELECT url, title, site, application_url, tailored_resume_path,
                        fit_score, location, full_description, cover_letter_path
                 FROM jobs
                 WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
-                  AND (apply_status IS NULL OR apply_status = 'failed')
+                  AND (
+                      apply_status IS NULL
+                      OR (
+                          apply_status = 'failed'
+                          AND (
+                              last_attempted_at IS NULL
+                              OR last_attempted_at <= ?
+                          )
+                      )
+                  )
                   AND (apply_attempts IS NULL OR apply_attempts < ?)
                   AND fit_score >= ?
                   {site_clause}
                   {url_clauses}
-                ORDER BY fit_score DESC, url
+                ORDER BY COALESCE(apply_attempts, 0), fit_score DESC, url
                 LIMIT 1
-            """, [tailor_resume, config.DEFAULTS["max_apply_attempts"]] + params).fetchone()
+            """, params).fetchone()
 
         if not row:
             conn.rollback()
             return None
 
-        # Skip manual ATS sites (unsolvable CAPTCHAs)
         from applypilot.config import is_manual_ats
+
         apply_url = row["application_url"] or row["url"]
+
         if is_manual_ats(apply_url):
-            conn.execute(
-                "UPDATE jobs SET apply_status = 'manual', apply_error = 'manual ATS' WHERE url = ?",
-                (row["url"],),
-            )
+            conn.execute("""
+                UPDATE jobs
+                SET apply_status = 'manual', apply_error = 'manual ATS'
+                WHERE url = ?
+            """, (row["url"],))
             conn.commit()
             logger.info("Skipping manual ATS: %s", row["url"][:80])
             return None
 
         now = datetime.now(timezone.utc).isoformat()
+
         conn.execute("""
-            UPDATE jobs SET apply_status = 'in_progress',
-                           agent_id = ?,
-                           last_attempted_at = ?
+            UPDATE jobs
+            SET apply_status = 'in_progress',
+                agent_id = ?,
+                last_attempted_at = ?
             WHERE url = ?
         """, (f"worker-{worker_id}", now, row["url"]))
+
         conn.commit()
 
         job = dict(row)
@@ -192,6 +218,7 @@ def acquire_job(target_url: str | None = None, min_score: int = 7,
             job["tailored_resume_path"] = str(config.RESUME_PDF_PATH)
 
         return job
+
     except Exception:
         conn.rollback()
         raise
@@ -603,10 +630,10 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             update_state(worker_id, total_cost=prev_cost + cost)
 
         matches = re.findall(
-            r"(?m)^[ \t]*(?:\*\*|`)?RESULT:"
+            r"(?m)^RESULT:"
             r"(APPLIED|FAILED|EXPIRED|CAPTCHA|LOGIN_ISSUE|"
             r"NEEDS_REVIEW|EXCLUDED|HUMAN_REQUIRED)"
-            r"(?=[:\s*`]|$)(?::([^\n]+))?",
+            r"(?::([a-z][a-z0-9_]*))?[ \t]*$",
             output,
         )
 

@@ -75,21 +75,40 @@ Scoring:
 
 == DESIRABILITY ==
 Assess how well the job aligns with the candidate's stated preferences,
-professional interests, and career aspirations.
+professional interests, career aspirations, and eligibility constraints.
 
 Consider:
+- Geographic location and work arrangement
+- Employment type and work schedule
+- Work authorization requirements
+- Compensation expectations
 - Actual responsibilities rather than job title alone
 - Technical depth and nature of the work
 - Alignment with the candidate's desired career trajectory
 - Opportunities for relevant professional development
 - Explicit preferences and aversions
 
+Assign a desirability score of 0 if:
+- The job explicitly violates any hard eligibility constraint.
+- Mandatory office attendance is outside accepted locations.
+- Remote work is geographically incompatible.
+- Employment type or work schedule is unacceptable.
+- The candidate is known to lack a mandatory professional licence
+  or other non-negotiable eligibility requirement.
+- The role fundamentally contradicts the candidate's stated
+  career objectives.
+- The opportunity is not a genuine or acceptable employment position.
+
+Do not assign 0 solely because information is missing or the
+candidate does not satisfy every preferred qualification.
+
 Scoring:
-- 9-10: Exceptional alignment with candidate preferences
+- 9-10: Exceptional alignment
 - 7-8: Strongly desirable
 - 5-6: Moderately desirable or neutral
 - 3-4: Limited alignment
 - 1-2: Contrary to candidate preferences
+- 0: Explicitly ineligible or fundamentally unacceptable
 
 == EVALUATION RULES ==
 - Assess suitability and desirability independently.
@@ -103,7 +122,7 @@ Scoring:
 
 RESPOND IN EXACTLY THIS FORMAT:
 SUITABILITY: [integer 1-10]
-DESIRABILITY: [integer 1-10]
+DESIRABILITY: [integer 0-10]
 KEYWORDS: [comma-separated ATS keywords supported by the candidate's experience]
 REASONING: [Explain both suitability and desirability in 2-4 sentences]
 """
@@ -119,8 +138,11 @@ def _parse_score_response(response: str, scoring: dict) -> dict:
     suitability = int(fields["SUITABILITY"])
     desirability = int(fields["DESIRABILITY"])
 
-    if not all(1 <= score <= 10 for score in (suitability, desirability)):
-        raise ValueError("Component scores must be between 1 and 10.")
+    if not 1 <= suitability <= 10:
+        raise ValueError("Suitability must be between 1 and 10.")
+
+    if not 0 <= desirability <= 10:
+        raise ValueError("Desirability must be between 0 and 10.")
 
     score = math.floor(
         suitability * scoring["suitability"]
