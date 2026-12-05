@@ -365,9 +365,7 @@ def _build_agent_command(
 ) -> tuple[list[str], Path | None]:
     """Build the runtime command for the selected backend."""
     if backend_name == "codex":
-        last_message_path = config.LOG_DIR / (
-            f"codex_{datetime.now().strftime('%Y%m%d_%H%M%S')}_w{worker_id}.last-message.txt"
-        )
+        last_message_path = worker_dir / "last-message.txt"
         cmd = [
             binary,
             "exec",
@@ -421,7 +419,7 @@ def _build_agent_command(
 
 def run_job(job: dict, port: int, worker_id: int = 0,
             model: str = "sonnet", dry_run: bool = False,
-            save_page: bool = False,
+            save_page: bool = False, log_dir: Path | None = None,
             agent: str | None = None) -> tuple[str, int]:
     """Spawn an agent session for one job application.
 
@@ -473,7 +471,10 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                  start_time=time.time(), actions=0, last_action="starting")
     add_event(f"[W{worker_id}] Starting: {job['title'][:40]} @ {job.get('site', '')}")
 
-    worker_log = config.LOG_DIR / f"worker-{worker_id}.log"
+    log_dir = log_dir or config.LOG_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    worker_log = log_dir / f"worker-{worker_id}.log"
     ts_header = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     log_header = (
         f"\n{'=' * 60}\n"
@@ -507,7 +508,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         proc.stdin.close()
 
         text_parts: list[str] = []
-        with open(worker_log, "a", encoding="utf-8") as lf:
+        with worker_log.open("a", encoding="utf-8", buffering=1) as lf:
             lf.write(log_header)
 
             for line in proc.stdout:
@@ -577,16 +578,23 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         if returncode and returncode < 0:
             return "skipped", int((time.time() - start) * 1000)
 
+        if last_message_path and last_message_path.exists():
+            last_message = last_message_path.read_text(
+                encoding="utf-8"
+            ).strip()
+
+            if last_message and not any(
+                part.strip() == last_message for part in text_parts
+            ):
+                text_parts.append(last_message)
+
+                with worker_log.open("a", encoding="utf-8") as lf:
+                    lf.write(last_message + "\n")
+
         output = "\n".join(text_parts)
-        if not output and last_message_path and last_message_path.exists():
-            output = last_message_path.read_text(encoding="utf-8")
+
         elapsed = int(time.time() - start)
         duration_ms = int((time.time() - start) * 1000)
-
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        agent_slug = backend.name
-        job_log = config.LOG_DIR / f"{agent_slug}_{ts}_w{worker_id}_{job.get('site', 'unknown')[:20]}.txt"
-        job_log.write_text(output, encoding="utf-8")
 
         if stats:
             cost = stats.get("cost_usd", 0)
@@ -638,8 +646,15 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     finally:
         with _claude_lock:
             _claude_procs.pop(worker_id, None)
+
         if proc is not None and proc.poll() is None:
             _kill_process_tree(proc.pid)
+
+        if last_message_path is not None:
+            try:
+                last_message_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Could not remove %s", last_message_path)
 
         if save_page:
             try:
@@ -723,7 +738,7 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
                 target_url: str | None = None,
                 min_score: int = 7, headless: bool = False,
                 model: str = "sonnet", dry_run: bool = False,
-                save_page: bool = False,
+                save_page: bool = False, log_dir: Path | None = None,
                 agent: str | None = None) -> tuple[int, int]:
     """Run jobs sequentially until limit is reached or queue is empty.
 
@@ -775,12 +790,17 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
         chrome_proc = None
         try:
             add_event(f"[W{worker_id}] Launching Chrome...")
-            chrome_proc = launch_chrome(worker_id, port=port, headless=headless)
+            chrome_proc = launch_chrome(
+                worker_id,
+                port=port,
+                headless=headless,
+                log_dir=log_dir,
+            )
 
             result, duration_ms = run_job(job, port=port, worker_id=worker_id,
                                             model=model, dry_run=dry_run,
                                             save_page=save_page,
-                                            agent=agent)
+                                            agent=agent,log_dir=log_dir)
             if result == "skipped":
                 release_lock(job["url"])
                 add_event(f"[W{worker_id}] Skipped: {job['title'][:30]}")
@@ -925,6 +945,12 @@ def main(limit: int = 1, target_url: str | None = None,
     _stop_event.clear()
 
     config.ensure_dirs()
+
+    run_log_dir = config.LOG_DIR / datetime.now().strftime(
+        "%Y%m%d_%H%M%S_%f"
+    )
+    run_log_dir.mkdir(parents=True, exist_ok=False)
+
     console = get_console()
 
     if continuous:
@@ -942,6 +968,7 @@ def main(limit: int = 1, target_url: str | None = None,
 
     worker_label = f"{workers} worker{'s' if workers > 1 else ''}"
     console.print(f"Launching apply pipeline ({mode_label}, {worker_label}, poll every {POLL_INTERVAL}s)...")
+    console.print(f"Logs: {run_log_dir}")
     console.print("[dim]Ctrl+C = skip current job(s) | Ctrl+C x2 = stop[/dim]")
 
     # Double Ctrl+C handler
@@ -987,6 +1014,7 @@ def main(limit: int = 1, target_url: str | None = None,
                     model=model,
                     dry_run=dry_run,
                     save_page=save_page,
+                    log_dir=run_log_dir,
                     agent=agent,
                 )
             else:
@@ -1012,6 +1040,7 @@ def main(limit: int = 1, target_url: str | None = None,
                             model=model,
                             dry_run=dry_run,
                             save_page=save_page,
+                            log_dir=run_log_dir,
                             agent=agent,
                         ): i
                         for i in range(workers)
@@ -1036,7 +1065,7 @@ def main(limit: int = 1, target_url: str | None = None,
             f"\n[bold]Done: {total_applied} applied, {total_failed} failed "
             f"(${totals['cost']:.3f})[/bold]"
         )
-        console.print(f"Logs: {config.LOG_DIR}")
+        console.print(f"Logs: {run_log_dir}")
 
     except KeyboardInterrupt:
         pass

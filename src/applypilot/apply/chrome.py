@@ -224,8 +224,12 @@ def wait_for_cdp(
     )
 
 
-def launch_chrome(worker_id: int, port: int | None = None,
-                  headless: bool = False) -> subprocess.Popen:
+def launch_chrome(
+    worker_id: int,
+    port: int | None = None,
+    headless: bool = False,
+    log_dir: Path | None = None,
+) -> subprocess.Popen:
     """Launch a Chrome instance with remote debugging for a worker.
 
     Args:
@@ -272,8 +276,10 @@ def launch_chrome(worker_id: int, port: int | None = None,
         cmd.append("--headless=new")
 
     # On Unix, start in a new process group so we can kill the whole tree
-    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
-    chrome_log = config.LOG_DIR / f"chrome-{worker_id}.log"
+    log_dir = log_dir or config.LOG_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
+
+    chrome_log = log_dir / f"chrome-{worker_id}.log"
 
     kwargs = {}
 

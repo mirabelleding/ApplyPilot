@@ -30,13 +30,6 @@ SETTINGS = (
 )
 
 TAILOR_RESUME = SETTINGS.get("resume", {}).get("tailor", True)
-AUTO_SUBMIT = SETTINGS.get("application", {}).get("auto_submit", False)
-
-if not isinstance(TAILOR_RESUME, bool):
-    raise ValueError("resume.tailor must be a boolean")
-
-if not isinstance(AUTO_SUBMIT, bool):
-    raise ValueError("application.auto_submit must be a boolean")
 
 # Generated output
 TAILORED_DIR = APP_DIR / "tailored_resumes"
