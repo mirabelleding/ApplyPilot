@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from dataclasses import dataclass
 
@@ -18,11 +19,20 @@ class AgentBackend:
     model: str
 
 
-def get_agent_backend(preferred: str | None = None, model: str | None = None) -> AgentBackend:
-    """Resolve the backend and default model to use."""
-    backend = (preferred or config.get_agent_backend()).strip().lower()
+def get_agent_backend(
+    preferred: str | None = None,
+    model: str | None = None,
+) -> AgentBackend:
+    config.load_env()
+
+    configured_backend = config.get_agent_backend()
+    backend = (preferred or configured_backend).strip().lower()
+
     if backend not in config.AGENT_BACKENDS:
-        backend = config.get_agent_backend()
+        backend = configured_backend
+
+    if model is None and backend == configured_backend:
+        model = os.environ.get("APPLYPILOT_MODEL")
 
     if backend == "codex":
         binary = shutil.which("codex") or "codex"
@@ -31,7 +41,11 @@ def get_agent_backend(preferred: str | None = None, model: str | None = None) ->
         binary = shutil.which("claude") or "claude"
         resolved_model = model or "haiku"
 
-    return AgentBackend(name=backend, binary=binary, model=resolved_model)
+    return AgentBackend(
+        name=backend,
+        binary=binary,
+        model=resolved_model,
+    )
 
 
 def codex_login_ok() -> tuple[bool, str]:

@@ -20,16 +20,23 @@ RESUME_TEX_PATH = APP_DIR / "resume.tex"
 SEARCH_CONFIG_PATH = APP_DIR / "searches.yaml"
 ENV_PATH = APP_DIR / ".env"
 
-# settings
-SETTINGS_PATH = APP_DIR / "settings.yaml"
+def load_env():
+    """Load environment variables from ~/.applypilot/.env if it exists."""
+    from dotenv import load_dotenv
+    if ENV_PATH.exists():
+        load_dotenv(ENV_PATH)
+    # Also try CWD .env as fallback
+    load_dotenv()
 
-SETTINGS = (
-    yaml.safe_load(SETTINGS_PATH.read_text(encoding="utf-8")) or {}
-    if SETTINGS_PATH.exists()
-    else {}
-)
 
-TAILOR_RESUME = SETTINGS.get("resume", {}).get("tailor", True)
+load_env()
+
+_tailor_resume = os.getenv("APPLYPILOT_TAILOR_RESUME", "true").strip().lower()
+
+if _tailor_resume not in {"true", "false"}:
+    raise ValueError("APPLYPILOT_TAILOR_RESUME must be true or false")
+
+TAILOR_RESUME = _tailor_resume == "true"
 
 # Generated output
 TAILORED_DIR = APP_DIR / "tailored_resumes"
@@ -185,15 +192,6 @@ DEFAULTS = {
     "apply_timeout": 300,
     "viewport": "1280x900",
 }
-
-
-def load_env():
-    """Load environment variables from ~/.applypilot/.env if it exists."""
-    from dotenv import load_dotenv
-    if ENV_PATH.exists():
-        load_dotenv(ENV_PATH)
-    # Also try CWD .env as fallback
-    load_dotenv()
 
 
 # ---------------------------------------------------------------------------

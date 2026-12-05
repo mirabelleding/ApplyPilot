@@ -213,7 +213,11 @@ def render_summary(*, dry_run: bool = False) -> Table:
 
     total = len(results)
     applied = sum(v == "applied" for v in results.values())
-    rate = f"{applied / total:.1%}" if total and not dry_run else "—"
+    excluded = sum(v == "excluded" for v in results.values())
+
+    eligible = total - excluded
+    success_rate = applied / eligible if eligible and not dry_run else None
+    rate = f"{success_rate:.1%}" if success_rate is not None else "—"
 
     table = Table(title="Application Summary", expand=False)
     table.add_column("Outcome", min_width=16)
@@ -231,7 +235,6 @@ def render_summary(*, dry_run: bool = False) -> Table:
 
     table.add_section()
     table.add_row("Total", str(total), style="bold")
-    success_rate = applied / total if total and not dry_run else None
 
     rate_style = (
         "bold white" if success_rate is None
