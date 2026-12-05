@@ -150,7 +150,7 @@ def run(
 
 @app.command()
 def apply(
-    limit: Optional[int] = typer.Option(None, "--limit", "-l", help="Max applications to submit."),
+    limit: Optional[int] = typer.Option(None, "--limit", "-l", min=1, help="Maximum application attempts. Defaults to unlimited.",),
     workers: int = typer.Option(1, "--workers", "-w", help="Number of parallel browser workers."),
     min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for job selection."),
     model: Optional[str] = typer.Option(None, "--model", "-m", help="Agent model name. Defaults depend on backend."),
@@ -250,13 +250,11 @@ def apply(
         if not ok:
             console.print(f"[yellow]Codex login status:[/yellow] {detail}")
 
-    effective_limit = limit if limit is not None else (0 if continuous else 1)
-
     console.print("\n[bold blue]Launching Auto-Apply[/bold blue]")
-    console.print(f"  Limit:    {'unlimited' if continuous else effective_limit}")
+    console.print(f"  Limit:    {'unlimited' if limit is None else limit}")
     console.print(f"  Workers:  {workers}")
     console.print(f"  Backend:  {backend.name}")
-    console.print(f"  Model:    {backend.model}")
+    console.print(f"  Mode:     {'continuous' if continuous else 'batch'}")
     console.print(f"  Headless: {headless}")
     console.print(f"  Dry run:  {dry_run}")
     console.print(f"  Save page: {save_page}")
@@ -269,7 +267,7 @@ def apply(
             handler.setLevel(logging.INFO if show_log else logging.CRITICAL + 1)
 
     apply_main(
-        limit=effective_limit,
+        limit=limit,
         target_url=url,
         min_score=min_score,
         headless=headless,

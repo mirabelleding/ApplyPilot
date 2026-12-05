@@ -734,12 +734,14 @@ def classify_result(result: str) -> tuple[str, str]:
 # Worker loop
 # ---------------------------------------------------------------------------
 
-def worker_loop(worker_id: int = 0, limit: int = 1,
-                target_url: str | None = None,
-                min_score: int = 7, headless: bool = False,
-                model: str = "sonnet", dry_run: bool = False,
-                save_page: bool = False, log_dir: Path | None = None,
-                agent: str | None = None) -> tuple[int, int]:
+def worker_loop(
+    worker_id: int = 0, limit: int | None = None,
+    target_url: str | None = None,
+    min_score: int = 7, headless: bool = False,
+    model: str = "sonnet", dry_run: bool = False,
+    save_page: bool = False, log_dir: Path | None = None,
+    agent: str | None = None, continuous: bool = False,
+) -> tuple[int, int]:
     """Run jobs sequentially until limit is reached or queue is empty.
 
     Args:
@@ -750,19 +752,20 @@ def worker_loop(worker_id: int = 0, limit: int = 1,
         headless: Run Chrome headless.
         model: Agent model name.
         dry_run: Don't click Submit.
+        limit: Maximum application attempts. None means unlimited.
+        continuous: Whether to continue polling when the queue is empty.
 
     Returns:
         Tuple of (applied_count, failed_count).
     """
     applied = 0
     failed = 0
-    continuous = limit == 0
     jobs_done = 0
     empty_polls = 0
     port = BASE_CDP_PORT + worker_id
 
     while not _stop_event.is_set():
-        if not continuous and jobs_done >= limit:
+        if limit is not None and jobs_done >= limit:
             break
 
         update_state(worker_id, status="idle", job_title="", company="",
@@ -920,7 +923,7 @@ def archive_review(
 # Main entry point (called from cli.py)
 # ---------------------------------------------------------------------------
 
-def main(limit: int = 1, target_url: str | None = None,
+def main(limit: int | None = None, target_url: str | None = None,
          min_score: int = 7, headless: bool = False, model: str = "sonnet",
          dry_run: bool = False, continuous: bool = False,
          poll_interval: int = 60, workers: int = 1,
@@ -939,6 +942,8 @@ def main(limit: int = 1, target_url: str | None = None,
         poll_interval: Seconds between DB polls when queue is empty.
         workers: Number of parallel workers (default 1).
         agent: Agent backend override.
+        limit: Maximum application attempts. None means unlimited.
+        continuous: Whether to continue polling when the queue is empty.
     """
     global POLL_INTERVAL
     POLL_INTERVAL = poll_interval
@@ -953,12 +958,12 @@ def main(limit: int = 1, target_url: str | None = None,
 
     console = get_console()
 
-    if continuous:
-        effective_limit = 0
-        mode_label = "continuous"
-    else:
-        effective_limit = limit
-        mode_label = f"{limit} jobs"
+    mode_label = "continuous" if continuous else "batch"
+
+    if limit is not None:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        workers = min(workers, limit)
 
     reset_dashboard()
 
@@ -1007,7 +1012,8 @@ def main(limit: int = 1, target_url: str | None = None,
                 # Single worker — run directly in main thread
                 total_applied, total_failed = worker_loop(
                     worker_id=0,
-                    limit=effective_limit,
+                    limit=limit,
+                    continuous=continuous,
                     target_url=target_url,
                     min_score=min_score,
                     headless=headless,
@@ -1019,13 +1025,14 @@ def main(limit: int = 1, target_url: str | None = None,
                 )
             else:
                 # Multi-worker — distribute limit across workers
-                if effective_limit:
-                    base = effective_limit // workers
-                    extra = effective_limit % workers
-                    limits = [base + (1 if i < extra else 0)
-                              for i in range(workers)]
+                if limit is None:
+                    limits = [None] * workers
                 else:
-                    limits = [0] * workers  # continuous mode
+                    base, extra = divmod(limit, workers)
+                    limits = [
+                        base + (i < extra)
+                        for i in range(workers)
+                    ]
 
                 with ThreadPoolExecutor(max_workers=workers,
                                         thread_name_prefix="apply-worker") as executor:
@@ -1038,6 +1045,7 @@ def main(limit: int = 1, target_url: str | None = None,
                             min_score=min_score,
                             headless=headless,
                             model=model,
+                            continuous=continuous,
                             dry_run=dry_run,
                             save_page=save_page,
                             log_dir=run_log_dir,
