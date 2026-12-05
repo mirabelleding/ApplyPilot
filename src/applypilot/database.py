@@ -10,7 +10,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from applypilot.config import DB_PATH
+from applypilot.config import DB_PATH, DEFAULTS, TAILOR_RESUME
 
 # Thread-local connection storage — each thread gets its own connection
 # (required for SQLite thread safety with parallel workers)
@@ -321,10 +321,20 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     ).fetchone()[0]
 
     stats["ready_to_apply"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
-        "WHERE tailored_resume_path IS NOT NULL "
-        "AND applied_at IS NULL "
-        "AND application_url IS NOT NULL"
+        """
+        SELECT COUNT(*)
+        FROM jobs
+        WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
+        AND applied_at IS NULL
+        AND (apply_status IS NULL OR apply_status = 'failed')
+        AND COALESCE(apply_attempts, 0) < ?
+        AND fit_score >= ?
+        """,
+        (
+            TAILOR_RESUME,
+            DEFAULTS["max_apply_attempts"],
+            7,
+        ),
     ).fetchone()[0]
 
     return stats

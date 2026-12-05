@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
+from rich.align import Align
 from rich.console import Group
 from rich.panel import Panel
 from rich.table import Table
@@ -203,11 +204,11 @@ def render_summary(*, dry_run: bool = False) -> Table:
         results = _application_results.copy()
 
     outcomes = (
-        ("applied", "Applied", "green"),
-        ("failed", "Failed", "red"),
+        ("applied", "Applied", "sea_green3"),
+        ("failed", "Failed", "indian_red"),
         ("excluded", "Excluded", "white"),
-        ("needs_review", "Needs Review", "magenta"),
-        ("human_required", "Human Required", "yellow"),
+        ("needs_review", "Needs Review", "plum2"),
+        ("human_required", "Human Required", "tan"),
     )
 
     total = len(results)
@@ -230,14 +231,26 @@ def render_summary(*, dry_run: bool = False) -> Table:
 
     table.add_section()
     table.add_row("Total", str(total), style="bold")
-    table.add_row("Success Rate", rate, style="white")
+    success_rate = applied / total if total and not dry_run else None
+
+    rate_style = (
+        "bold white" if success_rate is None
+        else "bold sea_green3" if success_rate >= 0.7
+        else "bold tan" if success_rate >= 0.4
+        else "bold indian_red"
+    )
+
+    table.add_row(
+        Text("Success Rate", style="bold"),
+        Text(rate, style=rate_style),
+    )
 
     return table
 
 
 def render_full(*, dry_run: bool = False) -> Group:
     table = render_dashboard(dry_run=dry_run)
-    summary = render_summary(dry_run=dry_run)
+    summary = Align.right(render_summary(dry_run=dry_run))
 
     with _lock:
         event_lines = list(_events)
