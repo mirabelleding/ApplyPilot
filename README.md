@@ -117,7 +117,29 @@ Your personal data in one structured file: contact info, work authorization, com
 Job search queries, target titles, locations, boards. Run multiple searches with different parameters.
 
 ### `.env`
-API keys and runtime config: `GEMINI_API_KEY`, `LLM_MODEL`, `CAPSOLVER_API_KEY` (optional).
+
+Runtime configuration, LLM providers, model selection, and application preferences.
+
+```dotenv
+# LLM configuration for scoring, tailoring, and cover letters
+LLM_PROVIDER=codex
+LLM_MODEL=MODEL
+
+# Browser automation backend
+APPLYPILOT_AGENT=codex
+
+# Resume tailoring
+APPLYPILOT_TAILOR_RESUME=false
+```
+
+| Variable | Description |
+|---|---|
+| `LLM_PROVIDER` | LLM provider: `gemini`, `openai`, `local`, or `codex` |
+| `LLM_MODEL` | Model used for LLM-powered pipeline stages |
+| `APPLYPILOT_AGENT` | Browser automation backend: `claude` or `codex` |
+| `APPLYPILOT_TAILOR_RESUME` | Use tailored résumés (`true`) or the original résumé (`false`). Defaults to `true`. |
+
+*When tailoring is disabled, the original résumé is used for applications.*
 
 ### Package configs (shipped with ApplyPilot)
 - `config/employers.yaml` - Workday employer registry (48 preconfigured)
@@ -160,25 +182,108 @@ applypilot apply --gen --url URL       # generate prompt file for manual debuggi
 
 ## CLI Reference
 
+### General
+
+```bash
+applypilot --version                    # Display installed version
+applypilot init                         # First-time setup
+applypilot doctor                       # Verify environment and dependencies
 ```
-applypilot init                         # First-time setup wizard
-applypilot doctor                       # Verify setup, diagnose missing requirements
-applypilot run [stages...]              # Run pipeline stages (or 'all')
+
+### Pipeline
+
+```bash
+applypilot run                          # Run all pipeline stages
+applypilot run discover enrich score    # Run selected stages
 applypilot run --workers 4              # Parallel discovery/enrichment
-applypilot run --stream                 # Concurrent stages (streaming mode)
+applypilot run --stream                 # Concurrent pipeline execution
 applypilot run --min-score 8            # Override score threshold
-applypilot run --dry-run                # Preview without executing
-applypilot run --validation lenient     # Relax validation (recommended for Gemini free tier)
-applypilot run --validation strict      # Strictest validation (retries on any banned word)
-applypilot apply                        # Launch auto-apply
-applypilot apply --workers 3            # Parallel browser workers
-applypilot apply --dry-run              # Fill forms without submitting
-applypilot apply --continuous           # Run forever, polling for new jobs
-applypilot apply --headless             # Headless browser mode
-applypilot apply --url URL              # Apply to a specific job
-applypilot status                       # Pipeline statistics
-applypilot dashboard                    # Open HTML results dashboard
+applypilot run --dry-run                # Preview pipeline execution
+applypilot run --validation lenient     # Relax validation
+applypilot run --validation normal      # Standard validation (default)
+applypilot run --validation strict      # Strict validation
 ```
+
+Available stages: `discover`, `enrich`, `score`, `tailor`, `cover`, `pdf`.
+
+### Auto-Apply
+
+```bash
+applypilot apply                        # Process available applications
+applypilot apply --limit 10             # Limit application attempts
+applypilot apply --workers 3            # Parallel browser workers
+applypilot apply --min-score 8          # Minimum fit score
+applypilot apply --agent codex          # Use Codex CLI
+applypilot apply --agent claude         # Use Claude Code CLI
+applypilot apply --model MODEL          # Override agent model
+applypilot apply --dry-run              # Preview without submitting
+applypilot apply --continuous           # Poll for new jobs indefinitely
+applypilot apply --headless             # Headless browser execution
+applypilot apply --show-log             # Display terminal logs
+applypilot apply --save-page            # Archive final review page screenshots
+applypilot apply --url URL              # Target a specific application
+```
+
+Options can be combined:
+
+```bash
+applypilot apply \
+    --limit 10 \
+    --workers 2 \
+    --min-score 7 \
+    --agent codex \
+    --model MODEL \
+    --save-page
+```
+
+Without `--limit`, application attempts are unlimited. Batch execution terminates when the application queue is exhausted; `--continuous` polls for newly available jobs.
+
+Terminal logging is hidden by default. Detailed execution logs remain available under `~/.applypilot/logs/`.
+
+#### Application Outcomes
+
+Applications are classified into distinct outcomes rather than a binary success/failure result.
+
+| Status | Description |
+|---|---|
+| `applied` | Application successfully submitted |
+| `failed` | Recoverable execution failure |
+| `excluded` | Ineligible or inapplicable job posting |
+| `needs_review` | Requires additional applicant information, configuration, or clarification |
+| `human_required` | Requires direct human participation, such as CAPTCHA or identity verification |
+
+Only unprocessed and retry-eligible failed applications are selected for autonomous execution.
+
+The live terminal dashboard displays worker activity, processed application counts, unsuccessful attempts, aggregate application outcomes, and a dynamically coloured success rate.
+
+The success rate measures successful autonomous submissions relative to applicable processed jobs, excluding jobs classified as `excluded`.
+
+#### Execution Diagnostics
+
+- Timestamped execution logs are stored under `~/.applypilot/logs/`.
+- Final application review screenshots can be archived under `~/.applypilot/reviews/` using `--save-page`.
+- Terminal logging is enabled explicitly with `--show-log`.
+
+
+### Application Management
+
+```bash
+applypilot apply --mark-applied URL     # Manually mark as applied
+applypilot apply --mark-failed URL      # Manually mark as failed
+applypilot apply --mark-failed URL --fail-reason REASON
+applypilot apply --reset-failed         # Reset failed applications for retry
+applypilot apply --gen --url URL        # Generate an application prompt
+```
+
+### Monitoring
+
+```bash
+applypilot status                       # Pipeline overview and score distribution
+applypilot status --show-sources        # Include job counts by discovery source
+applypilot dashboard                    # Open HTML dashboard
+```
+
+The pipeline overview adapts to the résumé tailoring configuration. Tailoring and cover letter statistics are omitted when tailoring is disabled.
 
 ---
 

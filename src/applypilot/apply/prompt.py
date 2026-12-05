@@ -109,6 +109,14 @@ def _build_profile_summary(profile: dict) -> str:
                 label = key.replace("_", " ").capitalize()
                 lines.append(f"{label}: {value}")
 
+    education_aliases = p.get("education_field_aliases", {})
+
+    if education_aliases:
+        lines.append("\nField-of-study taxonomy alternatives:")
+
+        for field, aliases in education_aliases.items():
+            lines.append(f"{field}: {', '.join(aliases)}")
+
     return "\n".join(lines)
 
 
@@ -167,51 +175,46 @@ Accepted work schedules: {", ".join(work_schedules)}
 
 
 def _build_salary_section(profile: dict) -> str:
-    """Build the salary negotiation instructions.
-
-    Adapts floor, range, and currency from the profile's compensation section.
-    """
+    """Build compensation instructions from the applicant's preferences."""
     comp = profile["compensation"]
+
     currency = comp.get("salary_currency", "USD")
-    floor = comp["salary_expectation"]
-    range_min = comp.get("salary_range_min", floor)
-    range_max = comp.get("salary_range_max", str(int(floor) + 20000) if floor.isdigit() else floor)
+    target = int(comp["salary_expectation"])
+    minimum = int(comp.get("salary_range_min", target))
+    maximum = int(comp.get("salary_range_max", target))
     conversion_note = comp.get("currency_conversion_note", "")
 
-    # Compute example hourly rates at 3 salary levels
-    try:
-        floor_int = int(floor)
-        examples = [
-            (f"${floor_int // 1000}K", floor_int // 2080),
-            (f"${(floor_int + 25000) // 1000}K", (floor_int + 25000) // 2080),
-            (f"${(floor_int + 55000) // 1000}K", (floor_int + 55000) // 2080),
-        ]
-        hourly_line = ", ".join(f"{sal} = ${hr}/hr" for sal, hr in examples)
-    except (ValueError, TypeError):
-        hourly_line = "Divide annual salary by 2080"
+    return f"""== COMPENSATION ==
 
-    # Currency conversion guidance
-    if conversion_note:
-        convert_line = f"Posting is in a different currency? -> {conversion_note}"
-    else:
-        convert_line = "Posting is in a different currency? -> Target midpoint of their range. Convert if needed."
+Currency: {currency}
+Target annual base salary: {target:,}
+Minimum acceptable annual base salary: {minimum:,}
+Upper bound for requested annual base salary: {maximum:,}
 
-    return f"""== SALARY (think, don't just copy) ==
-${floor} {currency} is the FLOOR. Never go below it. But don't always use it either.
-
-Only provide compensation expectations when explicitly required
-to proceed with the application.
-Leave optional compensation fields blank.
-Never disclose current or previous compensation.
-If a compensation answer is mandatory, follow the decision tree below.
-
-Decision tree:
-1. Job posting shows a range (e.g. "$120K-$160K")? -> Answer with the MIDPOINT ($140K).
-2. Title says Senior, Staff, Lead, Principal, Architect, or level II/III/IV? -> Minimum $110K {currency}. Use midpoint of posted range if higher.
-3. {convert_line}
-4. No salary info anywhere? -> Use ${floor} {currency}.
-5. Asked for a range? -> Give posted midpoint minus 10% to midpoint plus 10%. No posted range? -> "${range_min}-${range_max} {currency}".
-6. Hourly rate? -> Divide your annual answer by 2080. ({hourly_line})"""
+- Provide compensation expectations only when mandatory.
+- Leave optional compensation fields blank or clear existing
+  selections where possible.
+- Never disclose current or previous compensation.
+- Use the target salary when no reliable compensation
+  information is available.
+- If the employer publishes a salary range, adapt the
+  expectation within the applicant's configured range.
+- Do not inflate salary expectations solely because of
+  job seniority, title, or employer prestige.
+- For predefined salary bands, select the band containing
+  the intended salary expectation.
+- Never select a band entirely outside the configured range.
+- If asked for a range, provide a range within the configured
+  minimum and maximum.
+- Distinguish annual base salary from total compensation.
+- An employer offering compensation above the preferred
+  range is not grounds for exclusion.
+- If no compatible mandatory answer exists, output
+  RESULT:NEEDS_REVIEW:missing_screening_answer.
+- For hourly compensation, divide the annual amount by 2080.
+- Respect the requested currency and compensation period.
+  {conversion_note}
+"""
 
 
 def _build_screening_section(profile: dict) -> str:
@@ -670,22 +673,30 @@ def build_prompt(job: dict, tailored_resume: str,
     Verify the completeness and accuracy of employment history,
     education, screening answers, and uploaded documents.
     Correct all discrepancies before proceeding.
+    - Verify that all mandatory fields contain committed,
+      valid values rather than merely visible text.
+    - Resolve all validation errors before submission.
+    - Do not report success unless submission is explicitly confirmed.
     """
 
     if save_page:
         submit_instruction += """
-  == SAVE APPLICATION REVIEW ==
+    == SAVE APPLICATION REVIEW ==
 
-  After completing final validation and before submission:
-
-  - Expand all collapsed application review sections.
-  - Save a full-page screenshot using browser_take_screenshot
-    with fullPage=true and filename="review.png".
-  - Verify that the screenshot was saved successfully.
-  - If no dedicated review page exists, capture the completed
-    application form before submission.
-  - Report capture failures separately without changing
-    the application result.
+    - Save a review screenshot only when the completed application
+      details can be meaningfully captured in a single image.
+    - Expand collapsed review sections before capturing.
+    - Skip LinkedIn Easy Apply and other applications presented
+      through independently scrollable dialogs or containers
+      when their complete contents cannot be captured.
+    - Do not save submission-only pages, confirmation pages,
+      incomplete forms, validation errors, or login screens.
+    - If no meaningful review view exists, skip the capture.
+    - Otherwise, use browser_take_screenshot with fullPage=true
+      and filename="review.png".
+    - Verify that the screenshot was saved successfully.
+    - Skipping or failing a diagnostic capture must not affect
+      the application result.
     """
 
     if dry_run:
@@ -906,6 +917,21 @@ the application process is difficult to complete.
 - If mandatory controls remain inaccessible, output
   RESULT:FAILED:field_interaction_error.
 
+LOCATION AND ADDRESS AUTOCOMPLETE
+
+- Distinguish free-text location fields from autocomplete
+  controls requiring a registered selection.
+- Enter the city name first and wait for suggestions.
+- Select the matching city, province/state, and country
+  from the available suggestions.
+- Do not assume that visible text constitutes a valid selection.
+- Verify that the selection persists after leaving the field
+  and that all associated validation errors have disappeared.
+- Never use "Locate me" or grant geolocation permissions.
+- If the correct location cannot be committed after reasonable
+  interaction attempts, output RESULT:FAILED:field_interaction_error.
+
+
 == WORKDAY RESUME PARSING AND VALIDATION ==
 
 Treat Workday's resume autofill as provisional data extraction,
@@ -960,6 +986,15 @@ EDUCATION
   compensate for missing required structured records.
 - If genuine records cannot be retained after reasonable
   recovery attempts, output RESULT:FAILED:field_interaction_error.
+- Preserve the exact awarded degree and field of study
+  whenever free-text entry is supported.
+- For controlled academic taxonomies, consult the applicant's
+  field-of-study alternatives in their listed order.
+- Search the exact field first, followed by configured
+  alternatives and relevant shorter keywords.
+- Prefer the most academically precise available classification.
+- Alternative taxonomy labels do not authorize changing
+  the applicant's actual degree, institution, or credentials.
 
 DISCOVERY SOURCE AND REFERRALS
 
@@ -979,7 +1014,7 @@ DISCOVERY SOURCE AND REFERRALS
 - Never select an employee referral merely because the
   position was discovered through an external platform.
 
-LINKEDIN SAVED ANSWERS
+== LINKEDIN APPLICATIONS ==
 
 - Distinguish previously saved screening answers from
   automatically parsed resume data.
@@ -994,6 +1029,10 @@ LINKEDIN SAVED ANSWERS
   information, correct it.
 - If its accuracy cannot be established, follow the
   missing-information protocol.
+- Uncheck any option to follow the employer's LinkedIn page.
+- Disable optional subscriptions, promotional communications,
+  and unrelated engagement preferences unless explicitly authorized.
+- Verify these preferences before final submission.
 
 COMPLETENESS CHECK
 - Compare the final employment and education records against

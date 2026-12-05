@@ -904,7 +904,6 @@ def archive_review(
     source = next(worker_dir.rglob("review.png"), None)
 
     if source is None:
-        logger.warning("Review capture not found")
         return
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
