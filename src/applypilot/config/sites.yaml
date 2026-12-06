@@ -39,6 +39,12 @@ base_urls:
   "Himalayas": "https://himalayas.app"
   "Techstars Jobs": "https://www.techstars.com"
   "Randstad Canada": "https://www.randstad.ca/jobs/search/"
+  "TechTO": "https://jobs.techto.org"
+  "MaRS": "https://techjobs.marsdd.com"
+  "Communitech": "https://www1.communitech.ca"
+  "StartupsNorth": "https://startupsnorth.ca"
+  "MapleRoles": "https://www.mapleroles.ca"
+  "RemotelyScaled": "https://remotelyscaled.com"
 
 # Sites with substantial overlap or limited relevance to the Canadian
 # job market are temporarily commented out to reduce redundant scraping.
@@ -87,6 +93,14 @@ sites:
 
   - name: "Startup.jobs"
     url: "https://startup.jobs/?q={query_encoded}&remote=true"
+    type: search
+
+  - name: "MaRS"
+    url: "https://techjobs.marsdd.com/jobs?q={query_encoded}"
+    type: search
+
+  - name: "Communitech"
+    url: "https://www1.communitech.ca/jobs?q={query_encoded}"
     type: search
 
   # - name: "WelcomeToTheJungle"
@@ -173,3 +187,19 @@ sites:
   # - name: "Otta"
   #   url: "https://otta.com/jobs/all?title=software+engineer&remote=true"
   #   type: search
+
+  - name: "TechTO"
+    url: "https://jobs.techto.org/jobs/in-toronto-ontario-canada"
+    type: static
+
+  - name: "StartupsNorth"
+    url: "https://startupsnorth.ca/"
+    type: static
+
+  - name: "MapleRoles"
+    url: "https://www.mapleroles.ca/en/jobs/technology-toronto"
+    type: static
+
+  - name: "RemotelyScaled"
+    url: "https://remotelyscaled.com/jobs/region/canada/engineering/"
+    type: static

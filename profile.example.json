@@ -3,59 +3,85 @@
     "full_name": "YOUR_LEGAL_NAME",
     "preferred_name": "YOUR_PREFERRED_NAME",
     "email": "your.email@example.com",
-    "password": "YOUR_JOB_SITE_PASSWORD",
-    "phone": "555-123-4567",
-    "address": "123 Main St",
-    "city": "Your City",
-    "province_state": "Your State/Province",
-    "country": "Your Country",
-    "postal_code": "A1B 2C3",
-    "linkedin_url": "https://www.linkedin.com/in/yourprofile",
-    "github_url": "https://github.com/yourusername",
+    "password": "",
+    "phone": "",
+    "address": "",
+    "city": "",
+    "province_state": "",
+    "country": "",
+    "postal_code": "",
+    "linkedin_url": "",
+    "github_url": "",
     "portfolio_url": "",
     "website_url": ""
   },
   "work_authorization": {
-    "legally_authorized_to_work": "Yes",
-    "require_sponsorship": "No",
+    "legally_authorized_to_work": null,
+    "require_sponsorship": null,
     "work_permit_type": ""
   },
+  "employment_preferences": {
+    "employment_types": [
+      "permanent"
+    ],
+    "work_schedules": [
+      "full_time"
+    ]
+  },
   "availability": {
-    "earliest_start_date": "Immediately",
-    "available_for_full_time": "Yes",
-    "available_for_contract": "No"
+    "earliest_start_date": ""
   },
   "compensation": {
-    "salary_expectation": "85000",
+    "salary_expectation": 120000,
     "salary_currency": "USD",
-    "salary_range_min": "80000",
-    "salary_range_max": "100000",
+    "salary_range_min": 100000,
+    "salary_range_max": 150000,
     "currency_conversion_note": ""
   },
   "experience": {
-    "years_of_experience_total": "3",
-    "education_level": "Bachelor's Degree",
-    "current_job_title": "",
-    "current_company": "",
-    "target_role": "software engineer"
+    "years_of_experience_total": "",
+    "education_level": "",
+    "current_title": "",
+    "target_role": ""
   },
   "skills_boundary": {
-    "languages": ["Python", "SQL", "JavaScript"],
-    "frameworks": ["FastAPI", "Flask", "React"],
-    "devops": ["Docker", "AWS", "CI/CD"],
-    "databases": ["PostgreSQL", "MongoDB"],
-    "tools": ["Git", "Linux"]
+    "programming_languages": [],
+    "frameworks": [],
+    "databases": [],
+    "devops": [],
+    "tools": []
   },
   "resume_facts": {
-    "preserved_companies": ["Company A", "Company B"],
-    "preserved_projects": ["Project X", "Project Y"],
-    "preserved_school": "Your University",
-    "real_metrics": ["50% improvement", "10x faster"]
+    "preserved_companies": [],
+    "preserved_projects": [],
+    "preserved_school": "",
+    "real_metrics": []
+  },
+  "education_field_aliases": {},
+  "screening_answers": {
+    "requires_reasonable_accommodation": null,
+    "willing_to_relocate": null,
+    "willing_to_travel": null
   },
   "eeo_voluntary": {
     "gender": "Decline to self-identify",
+    "sex": null,
+    "pronouns": null,
     "race_ethnicity": "Decline to self-identify",
-    "veteran_status": "I am not a protected veteran",
-    "disability_status": "I do not wish to answer"
+    "veteran_status": "Decline to self-identify",
+    "disability_status": "Decline to self-identify"
+  },
+  "consent": {
+    "recruitment_portal_terms": null,
+    "recruitment_data_processing": null,
+    "future_opportunities": null,
+    "marketing_communications": null,
+    "background_check": null,
+    "interview_recording": null,
+    "interview_transcription": null,
+    "ai_assisted_evaluation": null,
+    "biometric_analysis": null,
+    "secondary_data_usage": null,
+    "legal_waivers": null
   }
 }
