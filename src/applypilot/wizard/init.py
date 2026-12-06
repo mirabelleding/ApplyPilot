@@ -15,12 +15,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import yaml
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Confirm, Prompt
+from rich.prompt import Confirm, IntPrompt, Prompt
 
 from applypilot.config import (
     APP_DIR,
+    CONFIG_DIR,
     ENV_PATH,
     PROFILE_PATH,
     RESUME_PATH,
@@ -139,17 +141,48 @@ def _setup_profile() -> dict:
         "work_permit_type": Prompt.ask("Work permit type (e.g. Citizen, PR, Open Work Permit — leave blank if N/A)", default=""),
     }
 
+    # -- Employment preferences --
+    employment_types = Prompt.ask(
+        "Accepted employment types (comma-separated)",
+        default="permanent",
+    )
+
+    work_schedules = Prompt.ask(
+        "Accepted work schedules (comma-separated)",
+        default="full_time",
+    )
+
+    profile["employment_preferences"] = {
+        "employment_types": [
+            s.strip().lower()
+            for s in employment_types.split(",")
+            if s.strip()
+        ],
+        "work_schedules": [
+            s.strip().lower()
+            for s in work_schedules.split(",")
+            if s.strip()
+        ],
+    }
+
     # -- Compensation --
     console.print("\n[bold cyan]Compensation[/bold cyan]")
-    salary = Prompt.ask("Expected annual salary (number)", default="")
-    salary_currency = Prompt.ask("Currency", default="USD")
-    salary_range = Prompt.ask("Acceptable range (e.g. 80000-120000)", default="")
-    range_parts = salary_range.split("-") if "-" in salary_range else [salary, salary]
+    while True:
+        salary = IntPrompt.ask("Expected annual salary")
+        minimum = IntPrompt.ask("Minimum annual salary", default=salary)
+        maximum = IntPrompt.ask("Maximum annual salary", default=salary)
+
+        if 0 < minimum <= salary <= maximum:
+            break
+
+        console.print("[red]Expected salary must fall within the salary range.[/red]")
+
     profile["compensation"] = {
         "salary_expectation": salary,
-        "salary_currency": salary_currency,
-        "salary_range_min": range_parts[0].strip(),
-        "salary_range_max": range_parts[1].strip() if len(range_parts) > 1 else range_parts[0].strip(),
+        "salary_currency": Prompt.ask("Currency", default="USD").upper(),
+        "salary_range_min": minimum,
+        "salary_range_max": maximum,
+        "currency_conversion_note": "",
     }
 
     # -- Experience --
@@ -201,6 +234,17 @@ def _setup_profile() -> dict:
         "earliest_start_date": Prompt.ask("Earliest start date", default="Immediately"),
     }
 
+    profile["education_field_aliases"] = {}
+
+    profile["screening_answers"] = {}
+
+    profile["consent"] = {}
+
+    profile["eeo_voluntary"].update({
+        "sex": None,
+        "pronouns": None,
+    })
+
     # Save
     PROFILE_PATH.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
     console.print(f"\n[green]Profile saved to {PROFILE_PATH}[/green]")
@@ -211,48 +255,110 @@ def _setup_profile() -> dict:
 # Search config
 # ---------------------------------------------------------------------------
 
-def _setup_searches() -> None:
-    """Generate a searches.yaml from user input."""
-    console.print(Panel("[bold]Step 3: Job Search Config[/bold]\nDefine what you're looking for."))
+def _setup_searches(profile: dict) -> None:
+    console.print(Panel(
+        "[bold]Step 3: Job Search Config[/bold]\n"
+        "Define what you're looking for."
+    ))
 
-    location = Prompt.ask("Target location (e.g. 'Remote', 'Canada', 'New York, NY')", default="Remote")
-    distance_str = Prompt.ask("Search radius in miles (0 for remote-only)", default="0")
-    try:
-        distance = int(distance_str)
-    except ValueError:
-        distance = 0
+    search_config = yaml.safe_load(
+        (CONFIG_DIR / "searches.example.yaml").read_text(encoding="utf-8")
+    )
+
+    personal = profile["personal"]
+    city = personal["city"]
+    country = personal["country"]
+
+    location = Prompt.ask(
+        "Onsite or hybrid search location",
+        default=city,
+    )
+
+    remote = Confirm.ask(
+        "Include fully remote positions?",
+        default=True,
+    )
 
     roles_raw = Prompt.ask(
-        "Target job titles (comma-separated, e.g. 'Backend Engineer, Full Stack Developer')"
+        "Target job titles (comma-separated)",
+        default=profile["experience"]["target_role"] or "Software Engineer",
     )
+
     roles = [r.strip() for r in roles_raw.split(",") if r.strip()]
 
-    if not roles:
-        console.print("[yellow]No roles provided. Using a default set.[/yellow]")
-        roles = ["Software Engineer"]
+    sites_raw = Prompt.ask(
+        "JobSpy discovery sites (comma-separated)",
+        default="indeed, linkedin",
+    )
 
-    # Build YAML content
-    lines = [
-        "# ApplyPilot search configuration",
-        "# Edit this file to refine your job search queries.",
-        "",
-        "defaults:",
-        f'  location: "{location}"',
-        f"  distance: {distance}",
-        "  hours_old: 72",
-        "  results_per_site: 50",
-        "",
-        "locations:",
-        f'  - location: "{location}"',
-        f"    remote: {str(distance == 0).lower()}",
-        "",
-        "queries:",
-    ]
-    for i, role in enumerate(roles):
-        lines.append(f'  - query: "{role}"')
-        lines.append(f"    tier: {min(i + 1, 3)}")
+    preferences = Prompt.ask(
+        "Career preferences and hard constraints",
+        default=f"Prefer positions aligned with {', '.join(roles)}.",
+    )
 
-    SEARCH_CONFIG_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    search_config.update({
+        "queries": [
+            {"query": role, "tier": min(i + 1, 3)}
+            for i, role in enumerate(roles)
+        ],
+        "locations": [
+            {"location": location, "remote": False}
+        ],
+        "location_accept": [city],
+        "location_reject_non_remote": [],
+        "sites": [
+            s.strip().lower()
+            for s in sites_raw.split(",")
+            if s.strip()
+        ],
+        "location": {
+            "accept_patterns": [city],
+        },
+    })
+
+    if remote:
+        search_config["locations"].append({
+            "location": country,
+            "remote": True,
+        })
+
+        search_config["location_accept"].extend([
+            "Remote",
+            "Anywhere",
+        ])
+
+    search_config["defaults"].update({
+        "country_indeed": country,
+        "results_per_site": 50,
+        "hours_old": 168,
+    })
+
+    location_preference = (
+        f"Accept onsite or hybrid positions in {city}."
+    )
+
+    if remote:
+        location_preference += (
+            f" Accept fully remote positions that can be performed from {country}."
+        )
+    else:
+        location_preference += " Do not consider fully remote positions."
+
+    search_config["scoring"]["candidate_preferences"] = (
+        f"{preferences}\n"
+        f"{location_preference}\n"
+        "Assign zero desirability to explicitly incompatible positions."
+    )
+
+    SEARCH_CONFIG_PATH.write_text(
+        yaml.safe_dump(
+            search_config,
+            sort_keys=False,
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+
     console.print(f"[green]Search config saved to {SEARCH_CONFIG_PATH}[/green]")
 
 
@@ -269,7 +375,7 @@ def _setup_ai_features() -> None:
         "Codex is available here as a tailoring provider."
     ))
 
-    if not Confirm.ask("Enable AI scoring and resume tailoring?", default=True):
+    if not Confirm.ask("Enable AI-powered job scoring?", default=True):
         console.print("[dim]Discovery-only mode. You can configure AI later with [bold]applypilot init[/bold].[/dim]")
         return
 
@@ -323,8 +429,20 @@ def _setup_ai_features() -> None:
                 else:
                     console.print(f"[yellow]Codex login still missing.[/yellow] {detail}")
 
-    env_lines.append("")
-    ENV_PATH.write_text("\n".join(env_lines), encoding="utf-8")
+    tailor_resume = Confirm.ask(
+        "Enable resume tailoring?",
+        default=True,
+    )
+
+    env_lines.append(
+        f"APPLYPILOT_TAILOR_RESUME={str(tailor_resume).lower()}"
+    )
+
+    for line in env_lines:
+        if "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            _set_env_var(key, value)
+
     console.print(f"[green]AI configuration saved to {ENV_PATH}[/green]")
 
 
@@ -374,6 +492,13 @@ def _setup_auto_apply() -> None:
         default_agent = "claude" if "claude" in agent_choices else agent_choices[0]
     agent = Prompt.ask("Agent CLI", choices=agent_choices, default=default_agent)
     _set_env_var("APPLYPILOT_AGENT", agent)
+
+    model = Prompt.ask(
+        "Application agent model (blank for backend default)",
+        default=os.environ.get("APPLYPILOT_MODEL", ""),
+    )
+
+    _set_env_var("APPLYPILOT_MODEL", model)
 
     if agent == "codex":
         ok, detail = _check_codex_login()
@@ -437,11 +562,11 @@ def run_wizard() -> None:
     console.print()
 
     # Step 2: Profile
-    _setup_profile()
+    profile = _setup_profile()
     console.print()
 
     # Step 3: Search config
-    _setup_searches()
+    _setup_searches(profile)
     console.print()
 
     # Step 4: AI features (optional LLM)
@@ -453,7 +578,7 @@ def run_wizard() -> None:
     console.print()
 
     # Done — show tier status
-    from applypilot.config import get_tier, TIER_LABELS, TIER_COMMANDS
+    from applypilot.config import TIER_COMMANDS, TIER_LABELS, get_tier
 
     tier = get_tier()
 
