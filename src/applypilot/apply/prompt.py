@@ -117,6 +117,12 @@ def _build_profile_summary(profile: dict) -> str:
         for field, aliases in education_aliases.items():
             lines.append(f"{field}: {', '.join(aliases)}")
 
+    application_instructions = p.get("application_instructions", [])
+
+    if application_instructions:
+        lines.append("\nApplicant-specific application instructions:")
+        lines.extend(f"- {instruction}" for instruction in application_instructions)
+
     return "\n".join(lines)
 
 
@@ -1026,16 +1032,24 @@ Before editing any parsed records, identify ALL genuine employment
 positions and educational qualifications in the supplied RESUME TEXT.
 
 EMPLOYMENT HISTORY
-- Include every genuine employment position listed in the resume,
+- Represent every genuine employment position listed in the resume,
   including previous positions and internships.
-- Do not retain only the current or most recent position.
+- Follow applicant-specific instructions regarding the representation
+  and consolidation of employment records.
+- Consecutive positions at the same employer may be consolidated
+  when explicitly authorized by the applicant and permitted by
+  the application form.
+- When the resume presents responsibilities or achievements
+  collectively across multiple positions, do not arbitrarily
+  distribute them among individual positions.
+- Do not infer role-specific responsibilities, achievements,
+  or metrics that are not explicitly attributed in the resume.
+- Preserve the complete employment chronology, including promotions,
+  even when multiple positions are consolidated into one record.
 - Remove personal projects, academic projects, and open-source
   contributions incorrectly parsed as employment.
-- Restore every genuine employment position omitted by the parser
-  using the Add Work Experience control.
-- Replace incomplete or incorrectly parsed role descriptions
-  with the corresponding complete descriptions from the RESUME TEXT.
-- Verify employer names, titles, dates, and employment status.
+- Restore omitted employment history using the available form controls.
+- Verify employer names, titles, dates, descriptions, and employment status.
 
 EDUCATION
 - Include every educational qualification listed in the resume.

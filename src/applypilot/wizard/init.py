@@ -245,6 +245,8 @@ def _setup_profile() -> dict:
         "pronouns": None,
     })
 
+    # -- Application instruction --
+    profile["application_instructions"] = []
     # Save
     PROFILE_PATH.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
     console.print(f"\n[green]Profile saved to {PROFILE_PATH}[/green]")
