@@ -285,6 +285,83 @@ applypilot dashboard                    # Open HTML dashboard
 
 The pipeline overview adapts to the résumé tailoring configuration. Tailoring and cover letter statistics are omitted when tailoring is disabled.
 
+## Gmail Integration (Optional)
+
+ApplyPilot supports read-only Gmail access for authorized recruitment
+portal registration workflows. A dedicated Gmail account is recommended
+to isolate automated account registration from personal correspondence.
+
+### Google OAuth Setup
+
+1. Create a project in the [Google Cloud Console](https://console.cloud.google.com/).
+2. Enable the Gmail API.
+3. Configure the OAuth consent screen with an External audience
+   and add your dedicated Gmail account as a test user.
+4. Create an OAuth client ID of type **Desktop app**.
+5. Configure the following OAuth scope:
+
+   ```
+   https://www.googleapis.com/auth/gmail.readonly
+   ```
+
+6. Download the OAuth client credentials and save them to:
+
+   ```
+   ~/.applypilot/gmail/credentials.json
+   ```
+
+Refer to the [official Gmail API quickstart](https://developers.google.com/workspace/gmail/api/quickstart/python)
+for detailed Google Cloud configuration instructions.
+
+### Configuration
+
+Install the optional Gmail dependencies:
+
+```bash
+pip install -e ".[gmail]"
+```
+
+Configure the recruitment portal credentials in `profile.json`:
+
+```json
+"portal_credentials": {
+  "email": "your-dedicated-account@gmail.com",
+  "password": "your-portal-password"
+}
+```
+
+The portal password is not your Gmail password. Your professional
+contact email remains separately configured under `personal.email`.
+
+### Authorization
+
+Run the following command to initiate OAuth authorization:
+
+```bash
+python -m applypilot.integrations.gmail
+```
+
+Authorize the dedicated Gmail account in the browser.
+The resulting OAuth token is stored locally at
+`~/.applypilot/gmail/token.json`.
+
+Enable the integration in `.env`:
+
+```bash
+APPLYPILOT_GMAIL_ENABLED=true
+```
+
+> **Note:** OAuth refresh tokens issued while the Google Cloud
+> application is in Testing mode expire after seven days.
+> Reauthorization may be required.
+
+### Security
+
+- Gmail access is restricted to read-only OAuth permissions.
+- Use a dedicated mailbox rather than your personal email account.
+- Never commit OAuth credentials or tokens to version control.
+- Verification requiring direct human participation remains manual.
+
 ---
 
 ## Contributing

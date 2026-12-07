@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 
 from applypilot import config
@@ -65,4 +66,22 @@ def build_playwright_override_args(cdp_port: int) -> list[str]:
         'mcp_servers.playwright.command="npx"',
         "-c",
         f"mcp_servers.playwright.args={json.dumps(args)}",
+    ]
+
+
+def build_gmail_override_args() -> list[str]:
+    return [
+        "-c",
+        f"mcp_servers.gmail.command={json.dumps(sys.executable)}",
+        "-c",
+        'mcp_servers.gmail.args=["-m", "applypilot.integrations.gmail_mcp"]',
+        "-c",
+        (
+            "mcp_servers.gmail.env.APPLYPILOT_DIR="
+            f"{json.dumps(str(config.APP_DIR.resolve()))}"
+        ),
+        "-c",
+        'mcp_servers.gmail.tools.mailbox_status.approval_mode="approve"',
+        "-c",
+        'mcp_servers.gmail.tools.check_test_email.approval_mode="approve"',
     ]

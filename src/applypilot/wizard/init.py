@@ -119,7 +119,7 @@ def _setup_profile() -> dict:
     profile["personal"] = {
         "full_name": full_name,
         "preferred_name": Prompt.ask("Preferred/nickname (leave blank to use first name)", default=""),
-        "email": Prompt.ask("Email address"),
+        "email": Prompt.ask("Professional contact email"),
         "phone": Prompt.ask("Phone number", default=""),
         "city": Prompt.ask("City"),
         "province_state": Prompt.ask("Province/State (e.g. Ontario, California)", default=""),
@@ -130,7 +130,21 @@ def _setup_profile() -> dict:
         "github_url": Prompt.ask("GitHub URL (optional)", default=""),
         "portfolio_url": Prompt.ask("Portfolio URL (optional)", default=""),
         "website_url": Prompt.ask("Personal website URL (optional)", default=""),
-        "password": Prompt.ask("Job site password (used for login walls during auto-apply)", password=True, default=""),
+    }
+
+    # -- Employer Portal Account --
+    console.print("\n[bold cyan]Recruitment Portal Credentials[/bold cyan]")
+
+    profile["portal_credentials"] = {
+        "email": Prompt.ask(
+            "Recruitment portal email",
+            default=profile["personal"]["email"],
+        ),
+        "password": Prompt.ask(
+            "Recruitment portal password (not your email password)",
+            password=True,
+            default="",
+        ),
     }
 
     # -- Work Authorization --

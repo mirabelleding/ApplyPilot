@@ -25,7 +25,7 @@ from rich import get_console
 from rich.live import Live
 
 from applypilot import config
-from applypilot.agent import build_playwright_override_args, get_agent_backend
+from applypilot.agent import build_gmail_override_args, build_playwright_override_args, get_agent_backend
 from applypilot.apply import prompt as prompt_mod
 from applypilot.apply.chrome import (
     BASE_CDP_PORT,
@@ -98,7 +98,12 @@ def _make_mcp_config(cdp_port: int) -> dict:
 
 def _make_codex_overrides(cdp_port: int) -> list[str]:
     """Build `codex exec -c` overrides for Playwright MCP."""
-    return build_playwright_override_args(cdp_port)
+    args = build_playwright_override_args(cdp_port)
+
+    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+        args.extend(build_gmail_override_args())
+
+    return args
 
 
 # ---------------------------------------------------------------------------

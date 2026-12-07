@@ -15,6 +15,10 @@
     "portfolio_url": "",
     "website_url": ""
   },
+  "portal_credentials": {
+    "email": "",
+    "password": ""
+  },
   "work_authorization": {
     "legally_authorized_to_work": null,
     "require_sponsorship": null,

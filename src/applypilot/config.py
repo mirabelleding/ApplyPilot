@@ -6,8 +6,6 @@ import re
 import shutil
 from pathlib import Path
 
-import yaml
-
 # User data directory — all user-specific files live here
 APP_DIR = Path(os.environ.get("APPLYPILOT_DIR", Path.home() / ".applypilot"))
 
@@ -19,6 +17,11 @@ RESUME_PDF_PATH = APP_DIR / "resume.pdf"
 RESUME_TEX_PATH = APP_DIR / "resume.tex"
 SEARCH_CONFIG_PATH = APP_DIR / "searches.yaml"
 ENV_PATH = APP_DIR / ".env"
+
+# gmail OAuth
+GMAIL_DIR = APP_DIR / "gmail"
+GMAIL_CREDENTIALS_PATH = GMAIL_DIR / "credentials.json"
+GMAIL_TOKEN_PATH = GMAIL_DIR / "token.json"
 
 def load_env():
     """Load environment variables from ~/.applypilot/.env if it exists."""
