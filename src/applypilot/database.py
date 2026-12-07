@@ -275,13 +275,25 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
         "WHERE full_description IS NOT NULL AND fit_score IS NULL"
     ).fetchone()[0]
 
-    # Score distribution
-    dist_rows = conn.execute(
-        "SELECT fit_score, COUNT(*) as cnt FROM jobs "
-        "WHERE fit_score IS NOT NULL "
-        "GROUP BY fit_score ORDER BY fit_score DESC"
-    ).fetchall()
-    stats["score_distribution"] = [(row[0], row[1]) for row in dist_rows]
+    # Score distributions
+    dist_rows = conn.execute("""
+        SELECT
+            fit_score,
+            COUNT(*) AS total,
+            COUNT(applied_at) AS applied
+        FROM jobs
+        WHERE fit_score IS NOT NULL
+        GROUP BY fit_score
+        ORDER BY fit_score DESC
+    """).fetchall()
+
+    stats["score_distribution"] = [
+        (score, total) for score, total, _ in dist_rows
+    ]
+
+    stats["applied_score_distribution"] = [
+        (score, applied) for score, _, applied in dist_rows
+    ]
 
     # Tailoring stage
     stats["tailored"] = conn.execute(
@@ -316,9 +328,20 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
         "SELECT COUNT(*) FROM jobs WHERE applied_at IS NOT NULL"
     ).fetchone()[0]
 
-    stats["apply_errors"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE apply_error IS NOT NULL"
-    ).fetchone()[0]
+    application_counts = dict(conn.execute("""
+        SELECT apply_status, COUNT(*)
+        FROM jobs
+        WHERE applied_at IS NULL
+        GROUP BY apply_status
+    """).fetchall())
+
+    stats["failed"] = application_counts.get("failed", 0)
+    stats["excluded"] = application_counts.get("excluded", 0)
+    stats["needs_review"] = application_counts.get("needs_review", 0)
+    stats["human_required"] = (
+        application_counts.get("human_required", 0)
+        + application_counts.get("manual", 0)
+    )
 
     stats["ready_to_apply"] = conn.execute(
         """

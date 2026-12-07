@@ -7,6 +7,7 @@ from typing import Optional
 
 import typer
 from rich import get_console
+from rich.columns import Columns
 from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
@@ -280,6 +281,40 @@ def apply(
     )
 
 
+def _render_score_distribution(
+    title: str,
+    distribution: list[tuple[int, int]],
+) -> Table:
+    table = Table(
+        title=title,
+        show_header=True,
+        header_style="bold medium_purple",
+    )
+    table.add_column("Score", justify="center")
+    table.add_column("Count", justify="right")
+    table.add_column("Bar", width=30)
+
+    counts = dict(distribution)
+    max_count = max(counts.values(), default=0) or 1
+
+    for score in range(10, 0, -1):
+        count = counts.get(score, 0)
+        bar_len = max(1, int(count / max_count * 30)) if count else 0
+
+        color = (
+            "sea_green3" if score >= 7
+            else "tan" if score >= 5
+            else "indian_red"
+        )
+
+        bar = f"[{color}]{'=' * bar_len}[/{color}]"
+        table.add_row(str(score), str(count), bar)
+
+    table.add_section()
+    table.add_row("Total", str(sum(counts.values())), "", style="bold")
+
+    return table
+
 @app.command()
 def status(
     show_sources: bool = typer.Option(
@@ -332,30 +367,28 @@ def status(
         f"[tan]{stats['ready_to_apply']}[/tan]",
     )
     summary.add_row("Applied", f"[sea_green3]{stats['applied']}[/sea_green3]")
-    summary.add_row("Apply errors", f"[indian_red]{stats['apply_errors']}[/indian_red]")
+    summary.add_row("Failed", f"[indian_red]{stats['failed']}[/indian_red]")
+    summary.add_row("Excluded", str(stats["excluded"]))
+    summary.add_row("Needs review", f"[plum2]{stats['needs_review']}[/plum2]")
+    summary.add_row("Human required", f"[tan]{stats['human_required']}[/tan]")
 
     console.print(summary)
 
-    # Score distribution
+    # Score distributions
     if stats["score_distribution"]:
-        dist_table = Table(title="\nScore Distribution", show_header=True, header_style="bold medium_purple")
-        dist_table.add_column("Score", justify="center")
-        dist_table.add_column("Count", justify="right")
-        dist_table.add_column("Bar")
+        distributions = [
+            _render_score_distribution(
+                "Score Distribution (Total)",
+                stats["score_distribution"],
+            ),
+            _render_score_distribution(
+                "Score Distribution (Applied)",
+                stats["applied_score_distribution"],
+            ),
+        ]
 
-        max_count = max(count for _, count in stats["score_distribution"]) or 1
-        for score, count in stats["score_distribution"]:
-            bar_len = int(count / max_count * 30)
-            if score >= 7:
-                color = "sea_green3"
-            elif score >= 5:
-                color = "tan"
-            else:
-                color = "indian_red"
-            bar = f"[{color}]{'=' * bar_len}[/{color}]"
-            dist_table.add_row(str(score), str(count), bar)
-
-        console.print(dist_table)
+        console.print()
+        console.print(Columns(distributions, padding=(0, 2)))
 
     # By site
     if show_sources and stats["by_site"]:
