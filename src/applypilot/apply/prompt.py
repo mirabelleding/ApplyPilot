@@ -291,10 +291,12 @@ Missing-information protocol:
   questions, or wait for a response.
 - Output RESULT:NEEDS_REVIEW:missing_screening_answer
   on its own line.
-- Separately report the exact unanswered question and its
-  available answer options.
-- If multiple unanswered mandatory questions are already
-  visible, report all of them.
+- Separately output one line starting with PENDING_QUESTIONS: followed
+  by a valid JSON array. Each object must have keys "question" (exact
+  visible question text) and "options" (array of visible option strings;
+  empty for free text). Include all visible unanswered mandatory questions.
+- Do not include answers, passwords, authentication codes, or applicant
+  data in PENDING_QUESTIONS. Do not use Markdown fences for this line.
 
 """
 

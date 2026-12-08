@@ -1,0 +1,9 @@
+# Starter board slugs from public ApplyPilot forks; verify live availability before expanding.
+# Override or extend in ~/.applypilot/lever.yaml.
+employers:
+  plaid:
+    name: "Plaid"
+  rover:
+    name: "Rover"
+  outreach:
+    name: "Outreach"

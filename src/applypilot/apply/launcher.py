@@ -125,6 +125,8 @@ def acquire_job(
 
     try:
         conn.execute("BEGIN IMMEDIATE")
+        from applypilot.job_identity import register_application_guard
+        register_application_guard(conn)
 
         if target_url:
             like = f"%{target_url.split('?')[0].rstrip('/')}%"
@@ -136,6 +138,7 @@ def acquire_job(
                 WHERE (url = ? OR application_url = ? OR application_url LIKE ? OR url LIKE ?)
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
+                  AND unique_application_candidate(url, application_url)
                   AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
                 LIMIT 1
             """, (
@@ -175,6 +178,7 @@ def acquire_job(
                 FROM jobs
                 WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
+                  AND unique_application_candidate(url, application_url)
                   AND (
                       {ready_status}
                       OR (
@@ -834,6 +838,16 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             )
 
             result = f"{status}:{reason}" if reason else status
+
+            if result == "needs_review:missing_screening_answer":
+                try:
+                    from applypilot.apply.pending_questions import record_pending_questions
+                    count = record_pending_questions(output, job)
+                    if not count:
+                        logger.warning("Missing screening answer reported without a valid PENDING_QUESTIONS payload")
+                except Exception:
+                    # Preserve the application outcome if the review file cannot be written.
+                    logger.exception("Could not persist pending screening questions")
 
             return result, duration_ms
 

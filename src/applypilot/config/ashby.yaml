@@ -1,0 +1,13 @@
+# Starter board slugs from public ApplyPilot forks; verify live availability before expanding.
+# Override or extend in ~/.applypilot/ashby.yaml.
+employers:
+  posthog:
+    name: "PostHog"
+  vercel:
+    name: "Vercel"
+  ramp:
+    name: "Ramp"
+  ashby:
+    name: "Ashby"
+  openai:
+    name: "OpenAI"

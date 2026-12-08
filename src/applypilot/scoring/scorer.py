@@ -163,7 +163,7 @@ def score_job(
     resume_text: str,
     job: dict,
     scoring: dict | None = None,
-) -> dict:
+) -> dict | None:
     if scoring is None:
         scoring = load_scoring_config()
 
@@ -204,62 +204,85 @@ def score_job(
 
     except Exception as e:
         log.error("Error scoring job '%s': %s", job.get("title", "?"), e)
-        return {
-            "score": 0,
-            "suitability_score": None,
-            "desirability_score": None,
-            "keywords": "",
-            "reasoning": f"Scoring error: {e}",
-        }
+        return None
 
 
-def run_scoring(limit: int = 0, rescore: bool = False) -> dict:
-    """Score unscored jobs that have full descriptions.
+def pending_score_jobs(conn, attempted: set[str] | None = None) -> list:
+    """Return pending jobs not yet attempted in this pipeline execution."""
+    jobs = get_jobs_by_stage(conn=conn, stage="pending_score", limit=0)
+    if attempted is not None:
+        jobs = [job for job in jobs if job["url"] not in attempted]
+    return jobs
 
-    Args:
-        limit: Maximum number of jobs to score in this run.
-        rescore: If True, re-score all jobs (not just unscored ones).
 
-    Returns:
-        {"scored": int, "errors": int, "elapsed": float, "distribution": list}
+def run_scoring(
+    limit: int = 0,
+    rescore: bool = False,
+    attempted: set[str] | None = None,
+) -> dict:
+    """Score jobs, committing successes individually and deferring failures.
+
+    A shared attempted set prevents retries within one streaming pipeline run.
+    Failed rescoring attempts leave the previously stored score untouched.
     """
     resume_text = load_resume_text()
     scoring = load_scoring_config()
     conn = get_connection()
 
     if rescore:
-        query = "SELECT * FROM jobs WHERE full_description IS NOT NULL"
-        if limit > 0:
-            query += f" LIMIT {limit}"
-        jobs = conn.execute(query).fetchall()
+        jobs = conn.execute(
+            "SELECT * FROM jobs WHERE full_description IS NOT NULL"
+        ).fetchall()
+        if attempted is not None:
+            jobs = [job for job in jobs if job["url"] not in attempted]
     else:
-        jobs = get_jobs_by_stage(conn=conn, stage="pending_score", limit=limit)
+        jobs = pending_score_jobs(conn, attempted)
+    if limit > 0:
+        jobs = jobs[:limit]
 
     if not jobs:
         log.info("No unscored jobs with descriptions found.")
         return {"scored": 0, "errors": 0, "elapsed": 0.0, "distribution": []}
 
-    # Convert sqlite3.Row to dicts if needed
-    if jobs and not isinstance(jobs[0], dict):
-        columns = jobs[0].keys()
-        jobs = [dict(zip(columns, row)) for row in jobs]
-
     log.info("Scoring %d jobs sequentially...", len(jobs))
     t0 = time.time()
-    completed = 0
-    errors = 0
-    results: list[dict] = []
+    scored = errors = 0
 
-    for job in jobs:
+    for completed, row in enumerate(jobs, 1):
+        job = dict(row)
+        if attempted is not None:
+            attempted.add(job["url"])
         result = score_job(resume_text, job, scoring)
-        result["url"] = job["url"]
-        completed += 1
-
-        if result["score"] == 0:
+        if result is None:
             errors += 1
+            continue
 
-        results.append(result)
+        try:
+            conn.execute(
+                """
+                UPDATE jobs
+                SET fit_score = ?,
+                    suitability_score = ?,
+                    desirability_score = ?,
+                    score_reasoning = ?,
+                    scored_at = ?
+                WHERE url = ?
+                """,
+                (
+                    result["score"],
+                    result["suitability_score"],
+                    result["desirability_score"],
+                    f"{result['keywords']}\n{result['reasoning']}",
+                    datetime.now(timezone.utc).isoformat(),
+                    job["url"],
+                ),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
+        scored += 1
         log.info(
             "[%d/%d] score=%s | suitability=%s | desirability=%s | %s",
             completed,
@@ -270,45 +293,19 @@ def run_scoring(limit: int = 0, rescore: bool = False) -> dict:
             job.get("title", "?")[:60],
         )
 
-    # Write scores to DB
-    now = datetime.now(timezone.utc).isoformat()
-    for r in results:
-        conn.execute(
-            """
-            UPDATE jobs
-            SET fit_score = ?,
-                suitability_score = ?,
-                desirability_score = ?,
-                score_reasoning = ?,
-                scored_at = ?
-            WHERE url = ?
-            """,
-            (
-                r["score"],
-                r["suitability_score"],
-                r["desirability_score"],
-                f"{r['keywords']}\n{r['reasoning']}",
-                now,
-                r["url"],
-            ),
-        )
-
-    conn.commit()
-
     elapsed = time.time() - t0
-    log.info("Done: %d scored in %.1fs (%.1f jobs/sec)", len(results), elapsed, len(results) / elapsed if elapsed > 0 else 0)
+    log.info("Done: %d scored, %d errors in %.1fs (%.1f jobs/sec)",
+             scored, errors, elapsed, scored / elapsed if elapsed > 0 else 0)
 
-    # Score distribution
     dist = conn.execute("""
         SELECT fit_score, COUNT(*) FROM jobs
         WHERE fit_score IS NOT NULL
         GROUP BY fit_score ORDER BY fit_score DESC
     """).fetchall()
-    distribution = [(row[0], row[1]) for row in dist]
 
     return {
-        "scored": len(results),
+        "scored": scored,
         "errors": errors,
         "elapsed": elapsed,
-        "distribution": distribution,
+        "distribution": [(row[0], row[1]) for row in dist],
     }

@@ -85,6 +85,25 @@ def _run_discover(workers: int = 1) -> dict:
         console.print(f"  [red]Workday error:[/red] {e}")
         stats["workday"] = f"error: {e}"
 
+    # Public ATS job-board APIs: fetch once per employer, filter locally.
+    from applypilot.discovery.greenhouse import run_greenhouse_discovery
+    from applypilot.discovery.lever import run_lever_discovery
+    from applypilot.discovery.ashby import run_ashby_discovery
+
+    for provider, discover in (
+        ("greenhouse", run_greenhouse_discovery),
+        ("lever", run_lever_discovery),
+        ("ashby", run_ashby_discovery),
+    ):
+        console.print(f"  [cyan]{provider.title()} public boards...[/cyan]")
+        try:
+            result = discover(workers=workers)
+            stats[provider] = (f"error: {result['errors']} employer requests failed"
+                               if result["errors"] else result["status"])
+        except Exception as e:
+            log.error("%s discovery failed: %s", provider, e)
+            stats[provider] = f"error: {e}"
+
     # Smart extract
     console.print("  [cyan]Smart extract (AI-powered scraping)...[/cyan]")
     try:
@@ -110,12 +129,12 @@ def _run_enrich(workers: int = 1) -> dict:
         return {"status": f"error: {e}"}
 
 
-def _run_score() -> dict:
-    """Stage: LLM scoring — assign fit scores 1-10."""
+def _run_score(attempted: set[str] | None = None) -> dict:
+    """Stage: LLM scoring — persist successful scores only."""
     try:
         from applypilot.scoring.scorer import run_scoring
-        run_scoring()
-        return {"status": "ok"}
+        result = run_scoring(attempted=attempted)
+        return {"status": "partial" if result["errors"] else "ok", **result}
     except Exception as e:
         log.error("Scoring failed: %s", e)
         return {"status": f"error: {e}"}
@@ -289,34 +308,54 @@ def _run_stage_streaming(
             tracker.mark_done(stage, {"status": f"error: {e}"})
         return
 
+    # Scoring failures remain pending in the database, but must not be
+    # attempted again until the next pipeline execution.
+    attempted: set[str] = set()
+    scoring_errors = 0
+    if stage == "score":
+        from applypilot.scoring.scorer import pending_score_jobs
+        kwargs["attempted"] = attempted
+
     # For downstream stages: loop until upstream done + no pending work
     passes = 0
     while not stop_event.is_set():
         # Wait for upstream to start producing work (first pass only)
         if passes == 0 and upstream and not tracker.is_done(upstream):
-            # Wait a bit for upstream to produce some work before first run
             tracker.wait(upstream, timeout=_STREAM_POLL_INTERVAL)
 
-        pending = _count_pending(stage, min_score)
+        # Check completion before querying so we cannot miss a final batch
+        # written immediately before the upstream stage marks itself done.
+        upstream_done = upstream is None or tracker.is_done(upstream)
+        pending = (
+            len(pending_score_jobs(get_connection(), attempted))
+            if stage == "score" else _count_pending(stage, min_score)
+        )
 
         if pending > 0:
             try:
-                runner(**kwargs)
+                result = runner(**kwargs)
                 passes += 1
+                if stage == "score":
+                    scoring_errors += result.get("errors", 0)
+                    if result.get("status", "").startswith("error:"):
+                        tracker.mark_done(stage, {**result, "passes": passes})
+                        return
             except Exception as e:
                 log.error("Stage '%s' error (pass %d): %s", stage, passes, e)
                 passes += 1
+                if stage == "score":
+                    tracker.mark_done(stage, {"status": f"error: {e}", "passes": passes})
+                    return
         else:
-            # No work right now
-            upstream_done = upstream is None or tracker.is_done(upstream)
             if upstream_done:
-                # No work and upstream is done — this stage is finished
                 break
-            # Upstream still running, wait and retry
             if stop_event.wait(timeout=_STREAM_POLL_INTERVAL):
-                break  # Stop requested
+                break
 
-    tracker.mark_done(stage, {"status": "ok", "passes": passes})
+    tracker.mark_done(stage, {
+        "status": "partial" if scoring_errors else "ok",
+        "passes": passes,
+    })
 
 
 # ---------------------------------------------------------------------------

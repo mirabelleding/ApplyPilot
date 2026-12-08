@@ -95,6 +95,11 @@ defaults:
 workday_max_tier: 2
 workday_location_filter: true
 
+# Public ATS discovery (employer registries can be overridden in ~/.applypilot/)
+ats_sources: [greenhouse, lever, ashby]
+ats_max_tier: 3
+ats_require_location: true
+
 # Optional discovery proxy
 # proxy: "host:port:user:pass"
 

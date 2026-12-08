@@ -1,0 +1,13 @@
+# Starter board slugs from public ApplyPilot forks; verify live availability before expanding.
+# Override or extend in ~/.applypilot/greenhouse.yaml.
+employers:
+  stripe:
+    name: "Stripe"
+  databricks:
+    name: "Databricks"
+  carta:
+    name: "Carta"
+  okta:
+    name: "Okta"
+  airbnb:
+    name: "Airbnb"

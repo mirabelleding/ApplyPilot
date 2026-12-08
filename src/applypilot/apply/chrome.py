@@ -305,7 +305,7 @@ def launch_chrome(
     try:
         wait_for_cdp(proc, port)
     except ChromeStartupError:
-        cleanup_worker(worker_id, proc)
+        cleanup_worker(worker_id, proc, port=port, graceful=False)
         logger.exception(
             "[worker-%d] Chrome initialization failed. See %s",
             worker_id,
@@ -323,15 +323,29 @@ def launch_chrome(
     return proc
 
 
-def cleanup_worker(worker_id: int, process: subprocess.Popen | None) -> None:
-    """Kill a worker's Chrome instance and remove it from tracking.
-
-    Args:
-        worker_id: Numeric worker identifier.
-        process: The Popen handle returned by launch_chrome.
-    """
+def cleanup_worker(worker_id: int, process: subprocess.Popen | None,
+                   port: int | None = None, *, graceful: bool = True) -> None:
+    """Close Chrome gracefully to persist cookies; force cleanup on failure."""
     if process and process.poll() is None:
-        _kill_process_tree(process.pid)
+        if graceful:
+            port = port if port is not None else BASE_CDP_PORT + worker_id
+            try:
+                from playwright.sync_api import sync_playwright
+
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.connect_over_cdp(
+                        f"http://127.0.0.1:{port}", timeout=5000,
+                    )
+                    browser.new_browser_cdp_session().send("Browser.close")
+            except Exception:
+                # CDP can disconnect before acknowledging Browser.close.
+                logger.debug("[worker-%d] Chrome close request ended", worker_id, exc_info=True)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                _kill_process_tree(process.pid)
+        else:
+            _kill_process_tree(process.pid)
     with _chrome_lock:
         _chrome_procs.pop(worker_id, None)
     logger.info("[worker-%d] Chrome cleaned up", worker_id)
