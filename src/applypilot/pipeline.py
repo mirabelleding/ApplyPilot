@@ -504,29 +504,54 @@ def run_pipeline(
                                  validation_mode=validation_mode)
 
     # Summary table
+    final = get_stats()
+
+    stage_metrics = {
+        "discover": "total",
+        "enrich": "with_description",
+        "score": "scored",
+        "tailor": "tailored",
+        "cover": "with_cover_letter",
+    }
+
     console.print(f"\n{'=' * 70}")
     summary = Table(title="Pipeline Summary", show_header=True, header_style="bold")
     summary.add_column("Stage", style="bold")
     summary.add_column("Status")
+    summary.add_column("Count", justify="right")
     summary.add_column("Time", justify="right")
 
     for r in result["stages"]:
         elapsed_str = f"{r['elapsed']:.1f}s"
         status_display = r["status"][:30]
-        if r["status"] == "ok":
-            style = "green"
-        elif r["status"] in ("partial", "skipped"):
-            style = "yellow"
-        else:
-            style = "red"
-        summary.add_row(r["stage"], f"[{style}]{status_display}[/{style}]", elapsed_str)
 
-    summary.add_row("", "", "")
-    summary.add_row("[bold]Total[/bold]", "", f"[bold]{result['elapsed']:.1f}s[/bold]")
+        style = (
+            "sea_green3" if r["status"] == "ok"
+            else "tan" if r["status"] in ("partial", "skipped")
+            else "indian_red"
+        )
+
+        metric = stage_metrics.get(r["stage"])
+        count = str(final[metric] - pre_stats[metric]) if metric else "—"
+
+        summary.add_row(
+            r["stage"],
+            f"[{style}]{status_display}[/{style}]",
+            count,
+            elapsed_str,
+        )
+
+    summary.add_section()
+    summary.add_row(
+        "Total",
+        "",
+        "",
+        f"{result['elapsed']:.1f}s",
+        style="bold",
+    )
     console.print(summary)
 
     # Final DB stats
-    final = get_stats()
     console.print(f"\n  [bold]DB Final State:[/bold]")
     console.print(f"    Total jobs:     {final['total']}")
     console.print(f"    With desc:      {final['with_description']}")
