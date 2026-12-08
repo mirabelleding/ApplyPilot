@@ -649,7 +649,7 @@ def scrape_site_batch(
 
                 if result.get("application_url"):
                     result["application_url"] = normalize_linkedin_url(
-                        result["application_url"]
+                        urljoin(page.url, result["application_url"])
                     )
 
                 stats["processed"] += 1

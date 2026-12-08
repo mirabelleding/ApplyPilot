@@ -114,9 +114,17 @@ def acquire_job(
     target_url: str | None = None,
     min_score: int = 7,
     worker_id: int = 0,
+    dry_run: bool = False,
 ) -> dict | None:
     """Atomically acquire the next eligible job from the application queue."""
     tailor_resume = config.TAILOR_RESUME
+
+    ready_status = (
+        "apply_status IS NULL"
+        if dry_run
+        else "(apply_status IS NULL OR apply_status = 'dry_run')"
+    )
+
     conn = get_connection()
 
     try:
@@ -131,7 +139,8 @@ def acquire_job(
                 FROM jobs
                 WHERE (url = ? OR application_url = ? OR application_url LIKE ? OR url LIKE ?)
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
-                  AND (apply_status IS NULL OR apply_status = 'failed')
+                  AND applied_at IS NULL
+                  AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
                 LIMIT 1
             """, (
                 target_url, target_url, like, like, tailor_resume
@@ -169,8 +178,9 @@ def acquire_job(
                        fit_score, location, full_description, cover_letter_path
                 FROM jobs
                 WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
+                  AND applied_at IS NULL
                   AND (
-                      apply_status IS NULL
+                      {ready_status}
                       OR (
                           apply_status = 'failed'
                           AND (
@@ -239,7 +249,17 @@ def mark_result(
     conn = get_connection()
     now = datetime.now(timezone.utc).isoformat()
 
-    if status == "applied":
+    if status == "dry_run":
+        conn.execute("""
+            UPDATE jobs SET apply_status = 'dry_run',
+                            apply_error = NULL,
+                            agent_id = NULL,
+                            apply_duration_ms = ?,
+                            apply_task_id = ?
+            WHERE url = ?
+        """, (duration_ms, task_id, url))
+
+    elif status == "applied":
         conn.execute("""
             UPDATE jobs SET apply_status = 'applied',
                            applied_at = ?,
@@ -279,13 +299,18 @@ def release_lock(url: str) -> None:
 
 def gen_prompt(target_url: str, min_score: int = 7,
                model: str = "sonnet", worker_id: int = 0,
-               agent: str | None = None) -> Path | None:
+               agent: str | None = None, dry_run: bool = False) -> Path | None:
     """Generate a prompt file and print the agent CLI command for manual debugging.
 
     Returns:
         Path to the generated prompt file, or None if no job found.
     """
-    job = acquire_job(target_url=target_url, min_score=min_score, worker_id=worker_id)
+    job = acquire_job(
+        target_url=target_url,
+        min_score=min_score,
+        worker_id=worker_id,
+        dry_run=dry_run,
+    )
     if not job:
         return None
 
@@ -636,7 +661,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
         matches = re.findall(
             r"(?m)^RESULT:"
-            r"(APPLIED|FAILED|EXPIRED|CAPTCHA|LOGIN_ISSUE|"
+            r"(APPLIED|DRY_RUN|FAILED|EXPIRED|CAPTCHA|LOGIN_ISSUE|"
             r"NEEDS_REVIEW|EXCLUDED|HUMAN_REQUIRED)"
             r"(?::([a-z][a-z0-9_]*))?[ \t]*$",
             output,
@@ -804,7 +829,7 @@ def worker_loop(
                      last_action="waiting for job", actions=0)
 
         job = acquire_job(target_url=target_url, min_score=min_score,
-                          worker_id=worker_id)
+                          worker_id=worker_id, dry_run=dry_run,)
         if not job:
             if not continuous:
                 add_event(f"[W{worker_id}] Queue empty")
@@ -836,15 +861,38 @@ def worker_loop(
                                             model=model, dry_run=dry_run,
                                             save_page=save_page,
                                             agent=agent,log_dir=log_dir)
+
+            # check if llm correctly categorized dry run applicationss
+            if dry_run and result == "applied":
+                result = "needs_review:submission_uncertain"
+
+            elif not dry_run and result == "dry_run":
+                result = "needs_review:invalid_result"
+
             if result == "skipped":
                 release_lock(job["url"])
                 add_event(f"[W{worker_id}] Skipped: {job['title'][:30]}")
                 continue
 
+            elif result == "dry_run":
+                mark_result(
+                    job["url"],
+                    "dry_run",
+                    duration_ms=duration_ms,
+                )
+
+                status = "dry_run"
+
+                update_state(
+                    worker_id,
+                    status=status,
+                    jobs_done=jobs_done + 1,
+                )
+
             elif result == "applied":
                 mark_result(job["url"], "applied", duration_ms=duration_ms)
                 applied += 1
-                status = "dry_run" if dry_run else "applied"
+                status = "applied"
 
                 update_state(
                     worker_id,

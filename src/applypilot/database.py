@@ -349,7 +349,7 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
         FROM jobs
         WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
         AND applied_at IS NULL
-        AND (apply_status IS NULL OR apply_status = 'failed')
+        AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
         AND COALESCE(apply_attempts, 0) < ?
         AND fit_score >= ?
         """,
