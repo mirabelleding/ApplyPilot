@@ -192,8 +192,9 @@ DEFAULTS = {
     "max_apply_attempts": 3,
     "max_tailor_attempts": 5,
     "poll_interval": 60,
-    "apply_timeout": 300,
     "viewport": "1280x900",
+    "apply_timeout": 600,
+    "max_tool_calls": 120,
 }
 
 

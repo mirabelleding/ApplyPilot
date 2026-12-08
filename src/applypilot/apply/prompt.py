@@ -856,9 +856,22 @@ the application process is difficult to complete.
 - Do not repeat unsuccessful actions without changing
   the interaction strategy.
 - Skip honeypot fields.
-- Accuracy and completeness take precedence over efficiency.
+- Maintain accuracy and completeness while minimizing
+  unnecessary browser operations.
+- Preserve accurate automatically populated information.
+  Correct substantive discrepancies rather than cosmetic
+  or formatting differences.
+- Batch independent interactions whenever practical.
+- Avoid redundant snapshots and DOM evaluations.
+- Limit recovery attempts for each problematic field to
+  three distinct interaction strategies.
+- If a mandatory field remains inaccessible, report
+  RESULT:FAILED:field_interaction_error.
+- Do not repeatedly investigate the same unresolved control.
 - Distinguish unavailable truthful answers from browser
   interaction failures.
+- Use standard browser interaction tools preferentially.
+  Avoid unnecessary custom browser scripts.
 
 == PORTAL AUTHENTICATION ==
 

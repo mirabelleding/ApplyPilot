@@ -528,11 +528,8 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     """Spawn an agent session for one job application.
 
     Returns:
-        Tuple of (status_string, duration_ms). Status is one of:
-        'applied', 'expired', 'captcha', 'login_issue',
-        'failed:reason', or 'skipped'.
+        Tuple of (status_string, duration_ms).
     """
-    # Read tailored resume text
     resume_path = job.get("tailored_resume_path")
     txt_path = Path(resume_path).with_suffix(".txt") if resume_path else None
     resume_text = ""
@@ -541,7 +538,6 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
     worker_dir = reset_worker_dir(worker_id)
 
-    # Build the prompt
     agent_prompt = prompt_mod.build_prompt(
         job=job,
         tailored_resume=resume_text,
@@ -552,10 +548,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
     backend = get_agent_backend(agent, model=model)
 
-    # Write per-worker MCP config for Claude; Codex receives TOML overrides.
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
     if backend.name == "claude":
-        mcp_config_path.write_text(json.dumps(_make_mcp_config(port)), encoding="utf-8")
+        mcp_config_path.write_text(
+            json.dumps(_make_mcp_config(port)),
+            encoding="utf-8",
+        )
 
     env = os.environ.copy()
     env.pop("CLAUDECODE", None)
@@ -570,10 +568,21 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         worker_dir,
     )
 
-    update_state(worker_id, status="applying", job_title=job["title"],
-                 company=job.get("site", ""), score=job.get("fit_score", 0),
-                 start_time=time.time(), actions=0, last_action="starting")
-    add_event(f"[W{worker_id}] Starting: {job['title'][:40]} @ {job.get('site', '')}")
+    update_state(
+        worker_id,
+        status="applying",
+        job_title=job["title"],
+        company=job.get("site", ""),
+        score=job.get("fit_score", 0),
+        start_time=time.time(),
+        actions=0,
+        last_action="starting",
+    )
+
+    add_event(
+        f"[W{worker_id}] Starting: "
+        f"{job['title'][:40]} @ {job.get('site', '')}"
+    )
 
     log_dir = log_dir or config.LOG_DIR
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -588,9 +597,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         f"{'=' * 60}\n"
     )
 
-    start = time.time()
+    start = time.monotonic()
     stats: dict = {}
     proc = None
+    watchdog = None
+    timed_out = threading.Event()
+    tool_calls = 0
 
     try:
         proc = subprocess.Popen(
@@ -605,13 +617,28 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             cwd=str(worker_dir),
             start_new_session=platform.system() != "Windows",
         )
+
         with _claude_lock:
             _claude_procs[worker_id] = proc
+
+        def expire(process):
+            if process.poll() is None:
+                timed_out.set()
+                _kill_process_tree(process.pid)
+
+        watchdog = threading.Timer(
+            config.DEFAULTS["apply_timeout"],
+            expire,
+            args=(proc,),
+        )
+        watchdog.daemon = True
+        watchdog.start()
 
         proc.stdin.write(agent_prompt)
         proc.stdin.close()
 
         text_parts: list[str] = []
+
         with worker_log.open("a", encoding="utf-8", buffering=1) as lf:
             lf.write(log_header)
 
@@ -619,26 +646,35 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                 line = line.strip()
                 if not line:
                     continue
+
                 try:
                     msg = json.loads(line)
                     msg_type = msg.get("type")
+
                     if backend.name == "claude" and msg_type == "assistant":
                         for block in msg.get("message", {}).get("content", []):
                             bt = block.get("type")
+
                             if bt == "text":
                                 text_parts.append(block["text"])
                                 lf.write(block["text"] + "\n")
+
                             elif bt == "tool_use":
                                 name = (
                                     block.get("name", "")
                                     .replace("mcp__playwright__", "")
                                     .replace("mcp__gmail__", "gmail:")
                                 )
+
                                 inp = block.get("input", {})
+
                                 if "url" in inp:
                                     desc = f"{name} {inp['url'][:60]}"
                                 elif "ref" in inp:
-                                    desc = f"{name} {inp.get('element', inp.get('text', ''))}"[:50]
+                                    desc = (
+                                        f"{name} "
+                                        f"{inp.get('element', inp.get('text', ''))}"
+                                    )[:50]
                                 elif "fields" in inp:
                                     desc = f"{name} ({len(inp['fields'])} fields)"
                                 elif "paths" in inp:
@@ -647,22 +683,30 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                     desc = name
 
                                 lf.write(f"  >> {desc}\n")
+
                                 ws = get_state(worker_id)
                                 cur_actions = ws.actions if ws else 0
-                                update_state(worker_id,
-                                             actions=cur_actions + 1,
-                                             last_action=desc)
+
+                                update_state(
+                                    worker_id,
+                                    actions=cur_actions + 1,
+                                    last_action=desc,
+                                )
+
                     elif backend.name == "codex" and msg_type == "item.completed":
                         item = msg.get("item", {})
                         item_type = item.get("type")
 
                         if item_type == "agent_message":
                             text = item.get("text", "")
+
                             if text:
                                 text_parts.append(text)
                                 lf.write(text + "\n")
 
                         elif item_type == "mcp_tool_call":
+                            tool_calls += 1
+
                             server = item.get("server", "unknown")
                             tool = item.get("tool", "unknown")
                             status = item.get("status", "unknown")
@@ -682,8 +726,23 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 actions=(ws.actions if ws else 0) + 1,
                                 last_action=desc,
                             )
+
+                            if tool_calls >= config.DEFAULTS["max_tool_calls"]:
+                                add_event(
+                                    f"[W{worker_id}] Tool-call limit reached"
+                                )
+                                lf.write(
+                                    f"Tool-call limit reached: {tool_calls}\n"
+                                )
+
+                                return (
+                                    "needs_review:tool_call_limit",
+                                    int((time.monotonic() - start) * 1000),
+                                )
+
                     elif msg_type == "turn.completed":
                         continue
+
                     elif msg_type == "result":
                         stats = {
                             "input_tokens": msg.get("usage", {}).get("input_tokens", 0),
@@ -693,17 +752,34 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                             "cost_usd": msg.get("total_cost_usd", 0),
                             "turns": msg.get("num_turns", 0),
                         }
+
                         text_parts.append(msg.get("result", ""))
+
                 except json.JSONDecodeError:
                     text_parts.append(line)
                     lf.write(line + "\n")
 
-        proc.wait(timeout=300)
+        proc.wait(
+            timeout=max(
+                0,
+                config.DEFAULTS["apply_timeout"] - (time.monotonic() - start),
+            )
+        )
+
+        watchdog.cancel()
+        watchdog.join()
+
+        if timed_out.is_set():
+            raise subprocess.TimeoutExpired(
+                cmd,
+                config.DEFAULTS["apply_timeout"],
+            )
+
         returncode = proc.returncode
         proc = None
 
         if returncode and returncode < 0:
-            return "skipped", int((time.time() - start) * 1000)
+            return "skipped", int((time.monotonic() - start) * 1000)
 
         if last_message_path and last_message_path.exists():
             last_message = last_message_path.read_text(
@@ -720,14 +796,18 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
         output = "\n".join(text_parts)
 
-        elapsed = int(time.time() - start)
-        duration_ms = int((time.time() - start) * 1000)
+        elapsed = int(time.monotonic() - start)
+        duration_ms = int((time.monotonic() - start) * 1000)
 
         if stats:
             cost = stats.get("cost_usd", 0)
             ws = get_state(worker_id)
             prev_cost = ws.total_cost if ws else 0.0
-            update_state(worker_id, total_cost=prev_cost + cost)
+
+            update_state(
+                worker_id,
+                total_cost=prev_cost + cost,
+            )
 
         matches = re.findall(
             r"(?m)^RESULT:"
@@ -754,28 +834,62 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             )
 
             result = f"{status}:{reason}" if reason else status
+
             return result, duration_ms
 
-        update_state(worker_id, status="failed", last_action=f"no result ({elapsed}s)")
+        update_state(
+            worker_id,
+            status="failed",
+            last_action=f"no result ({elapsed}s)",
+        )
+
         return "failed:no_result_line", duration_ms
 
-    except subprocess.TimeoutExpired:
-        duration_ms = int((time.time() - start) * 1000)
-        elapsed = int(time.time() - start)
-        add_event(f"[W{worker_id}] TIMEOUT ({elapsed}s)")
-        update_state(worker_id, status="failed", last_action=f"TIMEOUT ({elapsed}s)")
-        return "failed:timeout", duration_ms
     except Exception as e:
-        duration_ms = int((time.time() - start) * 1000)
+        duration_ms = int((time.monotonic() - start) * 1000)
+
+        if timed_out.is_set() or isinstance(e, subprocess.TimeoutExpired):
+            add_event(f"[W{worker_id}] Execution timeout")
+
+            update_state(
+                worker_id,
+                status="needs_review",
+                last_action="execution_timeout",
+            )
+
+            return "needs_review:execution_timeout", duration_ms
+
         add_event(f"[W{worker_id}] ERROR: {str(e)[:40]}")
-        update_state(worker_id, status="failed", last_action=f"ERROR: {str(e)[:25]}")
-        return f"failed:{str(e)[:100]}", duration_ms
+
+        update_state(
+            worker_id,
+            status="needs_review",
+            last_action=f"ERROR: {str(e)[:25]}",
+        )
+
+        return "needs_review:execution_error", duration_ms
+
     finally:
+        if watchdog is not None:
+            watchdog.cancel()
+
+            if watchdog.ident is not None:
+                watchdog.join()
+
         with _claude_lock:
             _claude_procs.pop(worker_id, None)
 
-        if proc is not None and proc.poll() is None:
-            _kill_process_tree(proc.pid)
+        if proc is not None:
+            if proc.poll() is None:
+                _kill_process_tree(proc.pid)
+
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                logger.warning(
+                    "Agent process %s did not terminate",
+                    proc.pid,
+                )
 
         if last_message_path is not None:
             try:
