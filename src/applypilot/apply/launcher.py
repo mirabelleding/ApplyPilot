@@ -465,6 +465,57 @@ def _build_agent_command(
     ]
     return cmd, None
 
+# ---------------------------------------------------------------------------
+# MCP error classification
+# ---------------------------------------------------------------------------
+def _classify_mcp_error(item: dict) -> str:
+    error = item.get("error") or {}
+    result = item.get("result") or {}
+
+    messages = [error.get("message", "")]
+
+    messages.extend(
+        content.get("text", "")
+        for content in result.get("content", [])
+        if content.get("type") == "text"
+    )
+
+    message = "\n".join(messages).lower()
+
+    patterns = {
+        "pointer_intercepted": (
+            "intercepts pointer events",
+            "intercepted pointer",
+        ),
+        "element_not_visible": (
+            "element is not visible",
+            "element is hidden",
+        ),
+        "element_not_enabled": ("element is not enabled",),
+        "element_not_stable": ("element is not stable",),
+        "element_detached": ("detached from the dom",),
+        "strict_mode_violation": ("strict mode violation",),
+        "stale_reference": ("not found in the current page snapshot",),
+        "browser_disconnected": (
+            "browser has been closed",
+            "browser disconnected",
+            "target closed",
+        ),
+        "cdp_protocol_error": ("protocol error",),
+        "file_upload_error": ("file chooser", "file input"),
+        "approval_required": ("requires approval",),
+        "timeout": ("timeout", "timed out"),
+    }
+
+    return next(
+        (
+            category
+            for category, phrases in patterns.items()
+            if any(phrase in message for phrase in phrases)
+        ),
+        "unknown_error",
+    )
+
 
 # ---------------------------------------------------------------------------
 # Per-job execution
@@ -617,7 +668,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                             status = item.get("status", "unknown")
 
                             desc = f"{server}/{tool}: {status}"
+
+                            if status == "failed":
+                                desc += f" [{_classify_mcp_error(item)}]"
+
                             lf.write(f"  >> {desc}\n")
+                            lf.flush()
 
                             ws = get_state(worker_id)
 

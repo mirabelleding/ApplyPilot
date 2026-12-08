@@ -27,6 +27,7 @@ dist/
 build/
 *.egg
 .venv/
+.pytest_cache
 
 # IDE
 .vscode/
@@ -40,3 +41,6 @@ Thumbs.db
 
 # Claude Code
 .claude/
+
+# Playwright
+.playwright-mcp/
