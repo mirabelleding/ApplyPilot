@@ -1,4 +1,4 @@
-# Starter board slugs from public ApplyPilot forks; verify live availability before expanding.
+# Public employer job boards; run applypilot doctor --check-boards to verify API availability.
 # Override or extend in ~/.applypilot/lever.yaml.
 employers:
   rover:
@@ -13,3 +13,35 @@ employers:
     name: "Maple"
   ravl_io:
     name: "RAVL"
+
+  # Additional employers with Canadian hiring presence
+  agiloft:
+    name: "Agiloft"
+  air-tek:
+    name: "Air-tek"
+  altaml:
+    name: "AltaML"
+  Clearer:
+    name: "Clearer.io"
+  figfinancial:
+    name: "Fig Financial"
+  mechanicalorchard:
+    name: "Mechanical Orchard"
+  novara:
+    name: "Novara"
+  pointclickcare:
+    name: "PointClickCare"
+  policyme:
+    name: "PolicyMe"
+  shyftlabs:
+    name: "ShyftLabs"
+  univeris.com:
+    name: "Univeris"
+  veeva:
+    name: "Veeva Systems"
+  waabi:
+    name: "Waabi"
+  waveapps:
+    name: "Wave"
+  xsolla:
+    name: "Xsolla"

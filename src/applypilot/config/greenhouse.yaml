@@ -1,4 +1,4 @@
-# Starter board slugs from public ApplyPilot forks; verify live availability before expanding.
+# Public employer job boards; run applypilot doctor --check-boards to verify API availability.
 # Override or extend in ~/.applypilot/greenhouse.yaml.
 employers:
   stripe:
@@ -27,3 +27,55 @@ employers:
     name: "League"
   doordashcanada:
     name: "DoorDash Canada"
+
+  # Additional employers with Canadian hiring presence
+  affirm:
+    name: "Affirm"
+  braze:
+    name: "Braze"
+  cardata:
+    name: "Cardata"
+  cloudflare:
+    name: "Cloudflare"
+  coconutsoftware:
+    name: "Coconut Software"
+  coursera:
+    name: "Coursera"
+  cresta:
+    name: "Cresta"
+  faire:
+    name: "Faire"
+  gitlab:
+    name: "GitLab"
+  grafanalabs:
+    name: "Grafana Labs"
+  guidepoint:
+    name: "Guidepoint"
+  minimal:
+    name: "Minimal"
+  mozilla:
+    name: "Mozilla"
+  northbeam:
+    name: "Northbeam"
+  opentable:
+    name: "OpenTable"
+  planetlabs:
+    name: "Planet Labs"
+  reddit:
+    name: "Reddit"
+  stackadapt:
+    name: "StackAdapt"
+  thanx:
+    name: "Thanx"
+  tubi-canada:
+    name: "Tubi Canada"
+  twilio:
+    name: "Twilio"
+  warp:
+    name: "Warp"
+  workleap:
+    name: "Workleap"
+  zafinlabsamericasinc:
+    name: "Zafin"
+  vercel:
+    name: "Vercel"

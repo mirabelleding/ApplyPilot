@@ -386,3 +386,23 @@ employers:
     tenant: "canadiansolar"
     site_id: "CanadianSolar"
     base_url: "https://canadiansolar.wd5.myworkdayjobs.com"
+
+  # ── Additional financial and consulting employers ───────────────────────
+
+  osc:
+    name: "Ontario Securities Commission"
+    tenant: "osc"
+    site_id: "osccareers"
+    base_url: "https://osc.wd3.myworkdayjobs.com"
+
+  lseg:
+    name: "LSEG"
+    tenant: "lseg"
+    site_id: "Careers"
+    base_url: "https://lseg.wd3.myworkdayjobs.com"
+
+  accenture:
+    name: "Accenture"
+    tenant: "accenture"
+    site_id: "AccentureCareers"
+    base_url: "https://accenture.wd103.myworkdayjobs.com"
