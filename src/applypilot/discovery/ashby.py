@@ -1,13 +1,15 @@
 """Ashby public Job Posting API discovery."""
+from applypilot.discovery.ats_freshness import timestamp
 from applypilot.discovery.ats_common import fetch_json, normalized_job, plain_text, run_ats_crawl
 
 
 def fetch_board(slug: str, meta: dict) -> list[dict]:
     payload = fetch_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
     jobs = []
-    for posting in payload["jobs"]:
-        if posting.get("isListed") is False:
-            continue
+    postings = payload["jobs"]
+    if not isinstance(postings, list):
+        raise ValueError("invalid Ashby snapshot")
+    for posting in postings:
         locations = [posting.get("location"), posting.get("workplaceType")]
         for location in posting.get("secondaryLocations") or []:
             locations.append(location.get("location") if isinstance(location, dict) else location)
@@ -16,9 +18,12 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
         location = " | ".join(dict.fromkeys(loc for loc in locations if loc))
         description = posting.get("descriptionPlain") or plain_text(posting.get("descriptionHtml"))
         job = normalized_job(posting.get("title"), location, description,
-                             posting.get("jobUrl"), posting.get("applyUrl"))
-        if job:
-            jobs.append(job)
+                             posting.get("jobUrl"), posting.get("applyUrl"),
+                             posted_at=timestamp(posting.get("publishedAt")),
+                             is_listed=posting.get("isListed", True))
+        if not job:
+            raise ValueError("invalid posting in complete board snapshot")
+        jobs.append(job)
     return jobs
 
 

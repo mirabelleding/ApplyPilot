@@ -480,7 +480,12 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
     results: list[dict] = []
     stats: dict[str, int] = {"approved": 0, "failed_validation": 0, "failed_judge": 0, "error": 0}
 
+    from applypilot.canonical import is_current_work_item
+    from hashlib import sha256
+
     for job in jobs:
+        if not is_current_work_item(conn, job["url"]):
+            continue
         completed += 1
         try:
             tailored, report = tailor_resume(resume_text, job, profile,
@@ -489,7 +494,8 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
             # Build safe filename prefix
             safe_title = re.sub(r"[^\w\s-]", "", job["title"])[:50].strip().replace(" ", "_")
             safe_site = re.sub(r"[^\w\s-]", "", job["site"])[:20].strip().replace(" ", "_")
-            prefix = f"{safe_site}_{safe_title}"
+            suffix = sha256(job["url"].encode()).hexdigest()[:12]
+            prefix = f"{safe_site}_{safe_title}_{suffix}"
 
             # Save tailored resume text
             txt_path = TAILORED_DIR / f"{prefix}.txt"

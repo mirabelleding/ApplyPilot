@@ -201,9 +201,11 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
     resume_text = load_resume_text()
     conn = get_connection()
 
-    # Fetch jobs that have tailored resumes but no cover letter yet
+    from applypilot.canonical import refresh_canonical_jobs, is_current_work_item
+    refresh_canonical_jobs(conn)
+    # Fetch canonical jobs with tailored resumes but no cover letter yet
     jobs = conn.execute(
-        "SELECT * FROM jobs "
+        "SELECT * FROM jobs_work_queue "
         "WHERE fit_score >= ? AND tailored_resume_path IS NOT NULL "
         "AND full_description IS NOT NULL "
         "AND (cover_letter_path IS NULL OR cover_letter_path = '') "
@@ -231,7 +233,10 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
     results: list[dict] = []
     error_count = 0
 
+    from hashlib import sha256
     for job in jobs:
+        if not is_current_work_item(conn, job["url"]):
+            continue
         completed += 1
         try:
             letter = generate_cover_letter(resume_text, job, profile,
@@ -240,7 +245,8 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
             # Build safe filename prefix
             safe_title = re.sub(r"[^\w\s-]", "", job["title"])[:50].strip().replace(" ", "_")
             safe_site = re.sub(r"[^\w\s-]", "", job["site"])[:20].strip().replace(" ", "_")
-            prefix = f"{safe_site}_{safe_title}"
+            suffix = sha256(job["url"].encode()).hexdigest()[:12]
+            prefix = f"{safe_site}_{safe_title}_{suffix}"
 
             cl_path = COVER_LETTER_DIR / f"{prefix}_CL.txt"
             cl_path.write_text(letter, encoding="utf-8")

@@ -1,12 +1,16 @@
 """Greenhouse public Job Board API discovery."""
+from applypilot.discovery.ats_freshness import timestamp
 from applypilot.discovery.ats_common import fetch_json, normalized_job, plain_text, run_ats_crawl
 
 
 def fetch_board(slug: str, meta: dict) -> list[dict]:
     payload = fetch_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
                          {"content": "true"})
+    postings = payload["jobs"]
+    if not isinstance(postings, list) or (payload.get("meta", {}).get("total") not in (None, len(postings))):
+        raise ValueError("incomplete Greenhouse snapshot")
     jobs = []
-    for posting in payload["jobs"]:
+    for posting in postings:
         url = posting.get("absolute_url")
         job_id = posting.get("id")
         if job_id is not None and str(job_id).isdigit():
@@ -16,9 +20,11 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
         else:
             canonical_url = url
         job = normalized_job(posting.get("title"), (posting.get("location") or {}).get("name"),
-                             plain_text(posting.get("content")), url or canonical_url, canonical_url)
-        if job:
-            jobs.append(job)
+                             plain_text(posting.get("content")), url or canonical_url, canonical_url,
+                             source_updated_at=timestamp(posting.get("updated_at")))
+        if not job:
+            raise ValueError("invalid posting in complete board snapshot")
+        jobs.append(job)
     return jobs
 
 

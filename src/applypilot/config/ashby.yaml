@@ -11,3 +11,19 @@ employers:
     name: "Ashby"
   openai:
     name: "OpenAI"
+  mycroft:
+    name: "Mycroft"
+  stream:
+    name: "Stream"
+  terminal:
+    name: "Terminal"
+  acquird:
+    name: "Acquird.io"
+  harvey:
+    name: "Harvey"
+  cambio:
+    name: "Cambio"
+  homebase:
+    name: "Homebase"
+  plaid:
+    name: "Plaid"

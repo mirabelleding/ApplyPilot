@@ -11,3 +11,19 @@ employers:
     name: "Okta"
   airbnb:
     name: "Airbnb"
+  greenhouse:
+    name: "Greenhouse"
+  capco:
+    name: "Capco"
+  autotradercanada:
+    name: "AutoTrader.ca"
+  questrade:
+    name: "Questrade"
+  robinhood:
+    name: "Robinhood"
+  tribalscale:
+    name: "TribalScale"
+  leagueinc:
+    name: "League"
+  doordashcanada:
+    name: "DoorDash Canada"

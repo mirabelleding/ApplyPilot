@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from html import unescape
 from typing import Callable
@@ -16,6 +16,8 @@ from bs4 import BeautifulSoup
 
 from applypilot import config
 from applypilot.database import init_db
+from applypilot.discovery.ats_freshness import fresh_enough, posting_key, reconcile_snapshot, record_health
+from applypilot.discovery.ats_locations import location_matches
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +36,7 @@ def valid_url(value: str | None) -> bool:
         return False
 
 
-def normalized_job(title, location, description, url, application_url=None):
+def normalized_job(title, location, description, url, application_url=None, **metadata):
     if not title or not valid_url(url):
         return None
     return {
@@ -43,6 +45,7 @@ def normalized_job(title, location, description, url, application_url=None):
         "location": location or None,
         "full_description": description or None,
         "application_url": application_url if valid_url(application_url) else url,
+        **metadata,
     }
 
 
@@ -51,7 +54,12 @@ def load_employers(provider: str) -> dict:
     employers = {}
     for path in (config.CONFIG_DIR / f"{provider}.yaml", config.APP_DIR / f"{provider}.yaml"):
         if path.exists():
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            from applypilot.config_validation import ConfigError, EmployerRegistry, validate_config
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            except yaml.YAMLError:
+                raise ConfigError(f"{path}: invalid YAML") from None
+            validate_config(data, EmployerRegistry, str(path))
             employers.update(data.get("employers", {}))
     return {slug: meta for slug, meta in employers.items() if meta and meta.get("enabled", True)}
 
@@ -82,18 +90,6 @@ def title_matches(title: str, queries: list[str]) -> bool:
     return any(set(re.findall(r"[\w+#]+", q.casefold())) <= words for q in queries if q.strip())
 
 
-def location_matches(location: str | None, search: dict) -> bool:
-    """Respect the same accept/reject patterns as existing discovery sources."""
-    if not location:
-        return not search.get("ats_require_location", True)
-    loc = location.casefold()
-    accept = search.get("location_accept") or []
-    reject = search.get("location_reject_non_remote") or []
-    if any(pattern.casefold() in loc for pattern in reject if pattern):
-        return False
-    return not accept or any(pattern.casefold() in loc for pattern in accept if pattern)
-
-
 def store_results(conn, jobs: list[dict], company: str, provider: str) -> tuple[int, int]:
     now = datetime.now(timezone.utc).isoformat()
     new = existing = 0
@@ -114,9 +110,39 @@ def store_results(conn, jobs: list[dict], company: str, provider: str) -> tuple[
     return new, existing
 
 
+def _board_key(provider, slug, meta):
+    return f"eu:{slug}" if provider == "lever" and meta.get("region") == "eu" else slug
+
+
+def _fetch_snapshot(provider, fetch_board, slug, meta):
+    board = _board_key(provider, slug, meta)
+    company = meta.get("name") or slug
+    try:
+        rows = fetch_board(quote(slug, safe=""), meta)
+        if not isinstance(rows, list) or any(not isinstance(j, dict) or not j.get("title") or not valid_url(j.get("url")) for j in rows):
+            raise ValueError("malformed board snapshot")
+        keys = [posting_key(j) for j in rows]
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate posting identities in board snapshot")
+        return board, company, rows, None
+    except httpx.HTTPStatusError as exc:
+        return board, company, [], f"HTTP {exc.response.status_code}"
+    except Exception as exc:
+        return board, company, [], f"{type(exc).__name__}: {exc}"[:400]
+
+
+def check_boards(provider, fetch_board, employers=None, workers=4):
+    """Live read-only board health check; never marks jobs closed."""
+    employers = load_employers(provider) if employers is None else employers
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(employers)))) as pool:
+        futures = [pool.submit(_fetch_snapshot, provider, fetch_board, slug, meta) for slug, meta in employers.items()]
+        return [{"board": board, "company": company, "postings": len(rows), "error": error}
+                for board, company, rows, error in (f.result() for f in as_completed(futures))]
+
+
 def run_ats_crawl(provider: str, fetch_board: Callable, employers: dict | None = None,
                   workers: int = 1, search: dict | None = None) -> dict:
-    """Fetch each board once, filter locally, and store normalized records."""
+    """Fetch complete boards, filter new jobs, and reconcile previously seen jobs."""
     search = config.load_search_config() if search is None else search
     if provider not in search.get("ats_sources", ["greenhouse", "lever", "ashby"]):
         return {"status": "skipped", "new": 0, "existing": 0, "errors": 0}
@@ -129,29 +155,32 @@ def run_ats_crawl(provider: str, fetch_board: Callable, employers: dict | None =
     if not employers or not queries:
         return {"status": "skipped", "new": 0, "existing": 0, "errors": 0}
 
-    def fetch(item):
-        slug, meta = item
-        try:
-            rows = fetch_board(quote(slug, safe=""), meta)
-            jobs = [j for j in rows if j and title_matches(j["title"], queries)
-                    and not config.title_excluded(j["title"], excludes)
-                    and location_matches(j["location"], search)]
-            return slug, meta.get("name", slug), jobs, None
-        except Exception as exc:
-            return slug, meta.get("name", slug), [], str(exc)
-
     conn = init_db()
-    totals = {"status": "ok", "new": 0, "existing": 0, "errors": 0}
+    totals = {"status": "ok", "new": 0, "existing": 0, "errors": 0,
+              "attempted": len(employers), "failed": 0}
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(employers)))) as pool:
-        for slug, company, jobs, error in pool.map(fetch, employers.items()):
+        futures = [pool.submit(_fetch_snapshot, provider, fetch_board, slug, meta) for slug, meta in employers.items()]
+        for future in as_completed(futures):
+            board, company, rows, error = future.result()
+            if not error:
+                try:
+                    matches = [j for j in rows if j.get("is_listed", True) and title_matches(j["title"], queries)
+                               and not config.title_excluded(j["title"], excludes)
+                               and location_matches(j["location"], search)
+                               and fresh_enough(j, search.get("ats_max_post_age_hours"))]
+                    new, existing = reconcile_snapshot(conn, rows, matches, company, provider, board,
+                        missing_threshold=search.get("ats_missing_threshold", 2))
+                    totals["new"] += new
+                    totals["existing"] += existing
+                    log.info("%s/%s: %d postings, %d new, %d existing", provider, board, len(rows), new, existing)
+                except Exception as exc:
+                    error = f"{type(exc).__name__}: {exc}"[:400]
             if error:
-                log.warning("%s/%s: %s", provider, slug, error)
+                log.warning("%s/%s: %s", provider, board, error)
                 totals["errors"] += 1
-                continue
-            new, existing = store_results(conn, jobs, company, provider)
-            totals["new"] += new
-            totals["existing"] += existing
-            log.info("%s/%s: %d new, %d existing", provider, slug, new, existing)
+                totals["failed"] += 1
+                record_health(conn, provider, board, company, error=error)
+                conn.commit()
     if totals["errors"]:
-        totals["status"] = "partial"
+        totals["status"] = "failed" if totals["failed"] == totals["attempted"] else "partial"
     return totals

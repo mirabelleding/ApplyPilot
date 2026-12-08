@@ -93,6 +93,7 @@ def run(
     min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for tailor/cover stages."),
     workers: int = typer.Option(1, "--workers", "-w", help="Parallel threads for discovery/enrichment stages."),
     stream: bool = typer.Option(False, "--stream", help="Run stages concurrently (streaming mode)."),
+    source: Optional[list[str]] = typer.Option(None, "--source", help="Discovery provider; repeat to select multiple."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview stages without executing."),
     validation: str = typer.Option(
         "normal",
@@ -121,6 +122,17 @@ def run(
             )
             raise typer.Exit(code=1)
 
+    from applypilot.config import load_search_config
+    from applypilot.config_validation import ConfigError, validate_sources
+    try:
+        validate_sources(source)
+        if source and "discover" not in stage_list and "all" not in stage_list:
+            raise ConfigError("--source requires the discover stage")
+        load_search_config()
+    except ConfigError as exc:
+        console.print(str(exc), style="red", markup=False)
+        raise typer.Exit(code=1) from None
+
     # Gate AI stages behind Tier 2
     llm_stages = {"score", "tailor", "cover"}
     if any(s in stage_list for s in llm_stages) or "all" in stage_list:
@@ -143,6 +155,7 @@ def run(
         stream=stream,
         workers=workers,
         validation_mode=validation,
+        sources=source,
     )
 
     if result.get("errors"):
@@ -217,11 +230,24 @@ def apply(
         )
         raise typer.Exit(code=1)
 
+    from applypilot.config import load_profile, load_search_config
+    from applypilot.config_validation import ConfigError
+    try:
+        profile = load_profile()
+        if any(profile.get(key) is None for key in ("personal", "work_authorization", "compensation")):
+            raise ConfigError("profile.json: auto-apply requires personal, work_authorization and compensation")
+        load_search_config()
+    except ConfigError as exc:
+        console.print(str(exc), style="red", markup=False)
+        raise typer.Exit(code=1) from None
+
     # Check 3: Tailored resumes exist (skip for --gen with --url)
     if config.TAILOR_RESUME and not (gen and url):
         conn = get_connection()
+        from applypilot.canonical import refresh_canonical_jobs
+        refresh_canonical_jobs(conn)
         ready = conn.execute(
-            "SELECT COUNT(*) FROM jobs WHERE tailored_resume_path IS NOT NULL AND applied_at IS NULL"
+            "SELECT COUNT(*) FROM jobs_work_queue WHERE tailored_resume_path IS NOT NULL AND applied_at IS NULL"
         ).fetchone()[0]
         if ready == 0:
             console.print(
@@ -421,7 +447,7 @@ def dashboard() -> None:
 
 
 @app.command()
-def doctor() -> None:
+def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Probe public ATS boards without modifying jobs.")) -> None:
     """Check your setup and diagnose missing requirements."""
     import shutil
 
@@ -449,7 +475,13 @@ def doctor() -> None:
     # --- Tier 1 checks ---
     # Profile
     if PROFILE_PATH.exists():
-        results.append(("profile.json", ok_mark, str(PROFILE_PATH)))
+        from applypilot.config import load_profile
+        from applypilot.config_validation import ConfigError
+        try:
+            load_profile()
+            results.append(("profile.json", ok_mark, str(PROFILE_PATH)))
+        except ConfigError as exc:
+            results.append(("profile.json", fail_mark, str(exc)))
     else:
         results.append(("profile.json", fail_mark, "Run 'applypilot init' to create"))
 
@@ -468,9 +500,30 @@ def doctor() -> None:
 
     # Search config
     if SEARCH_CONFIG_PATH.exists():
-        results.append(("searches.yaml", ok_mark, str(SEARCH_CONFIG_PATH)))
+        from applypilot.config import load_search_config
+        from applypilot.config_validation import ConfigError
+        try:
+            load_search_config()
+            results.append(("searches.yaml", ok_mark, str(SEARCH_CONFIG_PATH)))
+        except ConfigError as exc:
+            results.append(("searches.yaml", fail_mark, str(exc)))
     else:
         results.append(("searches.yaml", warn_mark, "Will use example config — run 'applypilot init'"))
+
+    from applypilot.config import DEFAULTS
+    from applypilot.config_validation import ConfigError, ExecutionSettings, validate_config
+    from applypilot.discovery.ats_common import load_employers
+    try:
+        validate_config(DEFAULTS, ExecutionSettings, "execution defaults")
+        results.append(("Execution defaults", ok_mark, "Validated"))
+    except ConfigError as exc:
+        results.append(("Execution defaults", fail_mark, str(exc)))
+    for provider in ("greenhouse", "lever", "ashby"):
+        try:
+            count = len(load_employers(provider))
+            results.append((f"{provider} registry", ok_mark, f"{count} enabled boards"))
+        except ConfigError as exc:
+            results.append((f"{provider} registry", fail_mark, str(exc)))
 
     # jobspy (discovery dep installed separately)
     try:
@@ -549,6 +602,19 @@ def doctor() -> None:
     else:
         results.append(("CapSolver API key", "[dim]optional[/dim]",
                         "Set CAPSOLVER_API_KEY in .env for CAPTCHA solving"))
+
+    if check_boards:
+        from importlib import import_module
+        from applypilot.discovery.ats_common import check_boards as probe_boards
+        for provider in ("greenhouse", "lever", "ashby"):
+            try:
+                fetch = import_module(f"applypilot.discovery.{provider}").fetch_board
+                for board in probe_boards(provider, fetch):
+                    results.append((f"{provider}/{board['board']}",
+                                    warn_mark if board["error"] else ok_mark,
+                                    board["error"] or f"{board['postings']} postings"))
+            except Exception as exc:
+                results.append((f"{provider} boards", warn_mark, str(exc)))
 
     # --- Render results ---
     console.print()

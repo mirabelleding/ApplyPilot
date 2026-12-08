@@ -229,9 +229,11 @@ def run_scoring(
     scoring = load_scoring_config()
     conn = get_connection()
 
+    from applypilot.canonical import refresh_canonical_jobs, is_current_work_item
+    refresh_canonical_jobs(conn)
     if rescore:
         jobs = conn.execute(
-            "SELECT * FROM jobs WHERE full_description IS NOT NULL"
+            "SELECT * FROM jobs_work_queue WHERE full_description IS NOT NULL"
         ).fetchall()
         if attempted is not None:
             jobs = [job for job in jobs if job["url"] not in attempted]
@@ -250,6 +252,8 @@ def run_scoring(
 
     for completed, row in enumerate(jobs, 1):
         job = dict(row)
+        if not is_current_work_item(conn, job["url"]):
+            continue
         if attempted is not None:
             attempted.add(job["url"])
         result = score_job(resume_text, job, scoring)

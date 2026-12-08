@@ -124,19 +124,26 @@ def load_profile() -> dict:
         raise FileNotFoundError(
             f"Profile not found at {PROFILE_PATH}. Run `applypilot init` first."
         )
-    return json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
+    from applypilot.config_validation import ConfigError, ProfileConfig, validate_config
+    try:
+        data = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{PROFILE_PATH}: invalid JSON at line {exc.lineno}") from None
+    return validate_config(data, ProfileConfig, str(PROFILE_PATH))
 
 
 def load_search_config() -> dict:
     """Load search configuration from ~/.applypilot/searches.yaml."""
     import yaml
-    if not SEARCH_CONFIG_PATH.exists():
-        # Fall back to package-shipped example
-        example = CONFIG_DIR / "searches.example.yaml"
-        if example.exists():
-            return yaml.safe_load(example.read_text(encoding="utf-8"))
+    from applypilot.config_validation import ConfigError, SearchConfig, validate_config
+    path = SEARCH_CONFIG_PATH if SEARCH_CONFIG_PATH.exists() else CONFIG_DIR / "searches.example.yaml"
+    if not path.exists():
         return {}
-    return yaml.safe_load(SEARCH_CONFIG_PATH.read_text(encoding="utf-8"))
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        raise ConfigError(f"{path}: invalid YAML") from None
+    return validate_config(data, SearchConfig, str(path))
 
 
 def load_sites_config() -> dict:

@@ -710,10 +710,12 @@ def _run_detail_scraper(
 
     Returns aggregate stats dict.
     """
+    from applypilot.canonical import refresh_canonical_jobs
+    refresh_canonical_jobs(conn)
     skip_filter = " AND ".join(f"site != '{s}'" for s in SKIP_DETAIL_SITES)
     where = f"WHERE detail_scraped_at IS NULL AND {skip_filter}"
     rows = conn.execute(
-        f"SELECT url, title, site FROM jobs {where} ORDER BY site"
+        f"SELECT url, title, site FROM jobs_work_queue {where} ORDER BY site"
     ).fetchall()
 
     if not rows:
@@ -821,10 +823,12 @@ def stream_detail(
     t0 = time.time()
 
     try:
+        from applypilot.canonical import refresh_canonical_jobs
         while True:
+            refresh_canonical_jobs(conn)
             skip_filter = " AND ".join(f"site != '{s}'" for s in SKIP_DETAIL_SITES)
             rows = conn.execute(
-                "SELECT url, title, site FROM jobs "
+                "SELECT url, title, site FROM jobs_work_queue "
                 f"WHERE detail_scraped_at IS NULL AND {skip_filter} "
                 "ORDER BY site LIMIT 200"
             ).fetchall()

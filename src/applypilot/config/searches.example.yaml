@@ -99,6 +99,11 @@ workday_location_filter: true
 ats_sources: [greenhouse, lever, ashby]
 ats_max_tier: 3
 ats_require_location: true
+# Restrict remote geography explicitly, e.g. [Canada]; [] retains legacy matching.
+ats_remote_countries: []
+ats_allow_unscoped_remote: false
+ats_max_post_age_hours: null  # unknown posting dates are retained
+ats_missing_threshold: 2     # consecutive complete snapshots before closure
 
 # Optional discovery proxy
 # proxy: "host:port:user:pass"

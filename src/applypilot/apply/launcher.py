@@ -126,23 +126,28 @@ def acquire_job(
     try:
         conn.execute("BEGIN IMMEDIATE")
         from applypilot.job_identity import register_application_guard
+        from applypilot.canonical import refresh_canonical_jobs, resolve_target
+        refresh_canonical_jobs(conn)
         register_application_guard(conn)
 
         if target_url:
-            like = f"%{target_url.split('?')[0].rstrip('/')}%"
+            target = resolve_target(conn, target_url)
+            if not target:
+                conn.rollback()
+                return None
 
             row = conn.execute("""
                 SELECT url, title, site, application_url, tailored_resume_path,
                        fit_score, location, full_description, cover_letter_path
-                FROM jobs
-                WHERE (url = ? OR application_url = ? OR application_url LIKE ? OR url LIKE ?)
+                FROM jobs_work_queue
+                WHERE url = ?
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
                   AND unique_application_candidate(url, application_url)
                   AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
                 LIMIT 1
             """, (
-                target_url, target_url, like, like, tailor_resume
+                target, tailor_resume
             )).fetchone()
 
         else:
@@ -175,7 +180,7 @@ def acquire_job(
             row = conn.execute(f"""
                 SELECT url, title, site, application_url, tailored_resume_path,
                        fit_score, location, full_description, cover_letter_path
-                FROM jobs
+                FROM jobs_work_queue
                 WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
                   AND unique_application_candidate(url, application_url)

@@ -1,11 +1,28 @@
 """Lever public Postings API discovery."""
+from applypilot.discovery.ats_freshness import timestamp
 from applypilot.discovery.ats_common import fetch_json, normalized_job, plain_text, run_ats_crawl
 
 
 def fetch_board(slug: str, meta: dict) -> list[dict]:
     region = meta.get("region", "global")
     host = "api.eu.lever.co" if region == "eu" else "api.lever.co"
-    payload = fetch_json(f"https://{host}/v0/postings/{slug}", {"mode": "json"})
+    payload = []
+    # Unfiltered, paginated public postings; repeated pages indicate an incomplete snapshot.
+    page_size = 100
+    seen_ids = set()
+    for offset in range(0, 100000, page_size):
+        page = fetch_json(f"https://{host}/v0/postings/{slug}", {"mode": "json", "skip": offset, "limit": page_size})
+        if not isinstance(page, list):
+            raise ValueError("invalid Lever snapshot")
+        ids = [item.get("id") or item.get("hostedUrl") for item in page]
+        if len(ids) != len(set(ids)) or seen_ids.intersection(ids):
+            raise ValueError("repeated Lever page")
+        seen_ids.update(ids)
+        payload.extend(page)
+        if len(page) < page_size:
+            break
+    else:
+        raise ValueError("Lever pagination limit exceeded")
     jobs = []
     for posting in payload:
         cats = posting.get("categories") or {}
@@ -16,9 +33,11 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
             parts += [plain_text(section.get("text")), plain_text(section.get("content"))]
         parts.append(plain_text(posting.get("additional")))
         job = normalized_job(posting.get("text"), location, "\n".join(p for p in parts if p),
-                             posting.get("hostedUrl"), posting.get("applyUrl"))
-        if job:
-            jobs.append(job)
+                             posting.get("hostedUrl"), posting.get("applyUrl"),
+                             posted_at=timestamp(posting.get("createdAt")))
+        if not job:
+            raise ValueError("invalid posting in complete board snapshot")
+        jobs.append(job)
     return jobs
 
 

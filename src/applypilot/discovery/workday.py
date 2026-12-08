@@ -468,7 +468,8 @@ def scrape_employers(
     log.info("[%s] Done: %d found, %d new, %d dupes in %.0fs",
              search_text, total_found, total_new, total_existing, elapsed)
 
-    return {"found": total_found, "new": total_new, "existing": total_existing}
+    return {"found": total_found, "new": total_new, "existing": total_existing,
+            "errors": errors, "failed": errors, "attempted": len(valid_keys)}
 
 
 # -- Public entry point ------------------------------------------------------
@@ -521,6 +522,8 @@ def run_workday_discovery(employers: dict | None = None, workers: int = 1) -> di
     grand_new = 0
     grand_existing = 0
     grand_found = 0
+    grand_errors = 0
+    grand_attempted = 0
 
     for i, query in enumerate(queries, 1):
         log.info("Query %d/%d: \"%s\"", i, len(queries), query)
@@ -535,6 +538,8 @@ def run_workday_discovery(employers: dict | None = None, workers: int = 1) -> di
         grand_new += result["new"]
         grand_existing += result["existing"]
         grand_found += result["found"]
+        grand_errors += result["errors"]
+        grand_attempted += result["attempted"]
 
     log.info("Workday crawl done: %d found, %d new, %d existing across %d queries x %d employers",
              grand_found, grand_new, grand_existing, len(queries), len(employers))
@@ -544,4 +549,7 @@ def run_workday_discovery(employers: dict | None = None, workers: int = 1) -> di
         "new": grand_new,
         "existing": grand_existing,
         "queries": len(queries),
+        "errors": grand_errors,
+        "failed": grand_errors,
+        "attempted": grand_attempted,
     }

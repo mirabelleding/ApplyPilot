@@ -59,63 +59,40 @@ _UPSTREAM: dict[str, str | None] = {
 # Individual stage runners
 # ---------------------------------------------------------------------------
 
-def _run_discover(workers: int = 1) -> dict:
-    """Stage: Job discovery — JobSpy, Workday, and smart-extract scrapers."""
-    stats: dict = {"jobspy": None, "workday": None, "smartextract": None}
+def _run_discover(workers: int = 1, sources: list[str] | None = None) -> dict:
+    """Execute selected discovery providers and report their real outcomes."""
+    from importlib import import_module
+    from applypilot.config import load_search_config
+    from applypilot.config_validation import validate_sources
+    from applypilot.discovery.results import DiscoveryResult, render_summary, summarize
 
-    # JobSpy
-    console.print("  [cyan]JobSpy full crawl...[/cyan]")
-    try:
-        from applypilot.discovery.jobspy import run_discovery
-        run_discovery()
-        stats["jobspy"] = "ok"
-    except Exception as e:
-        log.error("JobSpy crawl failed: %s", e)
-        console.print(f"  [red]JobSpy error:[/red] {e}")
-        stats["jobspy"] = f"error: {e}"
-
-    # Workday corporate scraper
-    console.print("  [cyan]Workday corporate scraper...[/cyan]")
-    try:
-        from applypilot.discovery.workday import run_workday_discovery
-        run_workday_discovery(workers=workers)
-        stats["workday"] = "ok"
-    except Exception as e:
-        log.error("Workday scraper failed: %s", e)
-        console.print(f"  [red]Workday error:[/red] {e}")
-        stats["workday"] = f"error: {e}"
-
-    # Public ATS job-board APIs: fetch once per employer, filter locally.
-    from applypilot.discovery.greenhouse import run_greenhouse_discovery
-    from applypilot.discovery.lever import run_lever_discovery
-    from applypilot.discovery.ashby import run_ashby_discovery
-
-    for provider, discover in (
-        ("greenhouse", run_greenhouse_discovery),
-        ("lever", run_lever_discovery),
-        ("ashby", run_ashby_discovery),
-    ):
-        console.print(f"  [cyan]{provider.title()} public boards...[/cyan]")
+    search = load_search_config()
+    selected = validate_sources(sources)
+    runners = {
+        "jobspy": "run_discovery",
+        "workday": "run_workday_discovery",
+        "greenhouse": "run_greenhouse_discovery",
+        "lever": "run_lever_discovery",
+        "ashby": "run_ashby_discovery",
+        "smartextract": "run_smart_extract",
+    }
+    results = []
+    for source in selected:
+        if source in ("greenhouse", "lever", "ashby") and source not in search.get("ats_sources", ["greenhouse", "lever", "ashby"]):
+            results.append(DiscoveryResult(source, status="skipped"))
+            continue
+        console.print(f"  [cyan]{source} discovery...[/cyan]")
+        t0 = time.monotonic()
         try:
-            result = discover(workers=workers)
-            stats[provider] = (f"error: {result['errors']} employer requests failed"
-                               if result["errors"] else result["status"])
-        except Exception as e:
-            log.error("%s discovery failed: %s", provider, e)
-            stats[provider] = f"error: {e}"
-
-    # Smart extract
-    console.print("  [cyan]Smart extract (AI-powered scraping)...[/cyan]")
-    try:
-        from applypilot.discovery.smartextract import run_smart_extract
-        run_smart_extract(workers=workers)
-        stats["smartextract"] = "ok"
-    except Exception as e:
-        log.error("Smart extract failed: %s", e)
-        console.print(f"  [red]Smart extract error:[/red] {e}")
-        stats["smartextract"] = f"error: {e}"
-
-    return stats
+            runner = getattr(import_module(f"applypilot.discovery.{source}"), runners[source])
+            result = runner() if source == "jobspy" else runner(workers=workers)
+            results.append(DiscoveryResult.from_provider(source, result, time.monotonic() - t0))
+        except Exception:
+            log.exception("%s discovery failed", source)
+            results.append(DiscoveryResult(source, errors=1, attempted=1, status="failed",
+                                           elapsed=time.monotonic() - t0))
+    render_summary(console, results)
+    return summarize(results)
 
 
 def _run_enrich(workers: int = 1) -> dict:
@@ -240,21 +217,22 @@ class _StageTracker:
 
 # SQL to count pending work for each stage
 _PENDING_SQL: dict[str, str] = {
-    "enrich": "SELECT COUNT(*) FROM jobs WHERE detail_scraped_at IS NULL",
-    "score":  "SELECT COUNT(*) FROM jobs WHERE full_description IS NOT NULL AND fit_score IS NULL",
+    "enrich": "SELECT COUNT(*) FROM jobs_work_queue WHERE detail_scraped_at IS NULL",
+    "score":  "SELECT COUNT(*) FROM jobs_work_queue WHERE full_description IS NOT NULL AND fit_score IS NULL",
     "tailor": (
-        "SELECT COUNT(*) FROM jobs WHERE fit_score >= ? "
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE fit_score >= ? "
         "AND full_description IS NOT NULL "
         "AND tailored_resume_path IS NULL "
         "AND COALESCE(tailor_attempts, 0) < 5"
     ),
     "cover": (
-        "SELECT COUNT(*) FROM jobs WHERE tailored_resume_path IS NOT NULL "
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE fit_score >= ? AND tailored_resume_path IS NOT NULL "
+        "AND full_description IS NOT NULL "
         "AND (cover_letter_path IS NULL OR cover_letter_path = '') "
         "AND COALESCE(cover_attempts, 0) < 5"
     ),
     "pdf": (
-        "SELECT COUNT(*) FROM jobs WHERE tailored_resume_path IS NOT NULL "
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE tailored_resume_path IS NOT NULL "
         "AND tailored_resume_path LIKE '%.txt'"
     ),
 }
@@ -269,6 +247,12 @@ def _count_pending(stage: str, min_score: int = 7) -> int:
     if sql is None:
         return 0
     conn = get_connection()
+    from applypilot.canonical import refresh_canonical_jobs
+    refresh_canonical_jobs(conn)
+    if stage == "pdf":
+        from pathlib import Path
+        rows = conn.execute("SELECT tailored_resume_path FROM jobs_work_queue WHERE tailored_resume_path LIKE '%.txt'")
+        return sum(Path(row[0]).is_file() and not Path(row[0]).with_suffix(".pdf").is_file() for row in rows)
     if "?" in sql:
         return conn.execute(sql, (min_score,)).fetchone()[0]
     return conn.execute(sql).fetchone()[0]
@@ -281,6 +265,7 @@ def _run_stage_streaming(
     min_score: int = 7,
     workers: int = 1,
     validation_mode: str = "normal",
+    sources: list[str] | None = None,
 ) -> None:
     """Run a single stage in streaming mode: loop until upstream done + no work.
 
@@ -295,6 +280,9 @@ def _run_stage_streaming(
         kwargs["validation_mode"] = validation_mode
     if stage in ("discover", "enrich"):
         kwargs["workers"] = workers
+
+    if stage == "discover":
+        kwargs["sources"] = sources
 
     upstream = _UPSTREAM[stage]
 
@@ -363,7 +351,8 @@ def _run_stage_streaming(
 # ---------------------------------------------------------------------------
 
 def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
-                    validation_mode: str = "normal") -> dict:
+                    validation_mode: str = "normal",
+                    sources: list[str] | None = None) -> dict:
     """Execute stages one at a time (original behavior)."""
     results: list[dict] = []
     errors: dict[str, str] = {}
@@ -386,19 +375,11 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
                 kwargs["validation_mode"] = validation_mode
             if name in ("discover", "enrich"):
                 kwargs["workers"] = workers
+            if name == "discover":
+                kwargs["sources"] = sources
             result = runner(**kwargs)
             elapsed = time.time() - t0
-
-            status = "ok"
-            if isinstance(result, dict):
-                status = result.get("status", "ok")
-                if name == "discover":
-                    sub_errors = [
-                        f"{k}: {v}" for k, v in result.items()
-                        if isinstance(v, str) and v.startswith("error")
-                    ]
-                    if sub_errors:
-                        status = "partial"
+            status = result.get("status", "ok") if isinstance(result, dict) else "ok"
 
         except Exception as e:
             elapsed = time.time() - t0
@@ -407,7 +388,7 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
             console.print(f"\n  [red]STAGE FAILED:[/red] {e}")
 
         results.append({"stage": name, "status": status, "elapsed": elapsed})
-        if status not in ("ok", "partial"):
+        if status not in ("ok", "partial", "skipped"):
             errors[name] = status
 
         console.print(f"\n  Stage '{name}' completed in {elapsed:.1f}s — {status}")
@@ -417,7 +398,8 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
 
 
 def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
-                   validation_mode: str = "normal") -> dict:
+                   validation_mode: str = "normal",
+                   sources: list[str] | None = None) -> dict:
     """Execute stages concurrently with DB as conveyor belt."""
     tracker = _StageTracker()
     stop_event = threading.Event()
@@ -439,7 +421,7 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
         start_times[name] = time.time()
         t = threading.Thread(
             target=_run_stage_streaming,
-            args=(name, tracker, stop_event, min_score, workers, validation_mode),
+            args=(name, tracker, stop_event, min_score, workers, validation_mode, sources),
             name=f"stage-{name}",
             daemon=True,
         )
@@ -487,6 +469,7 @@ def run_pipeline(
     stream: bool = False,
     workers: int = 1,
     validation_mode: str = "normal",
+    sources: list[str] | None = None,
 ) -> dict:
     """Run pipeline stages.
 
@@ -509,6 +492,12 @@ def run_pipeline(
     if stages is None:
         stages = ["all"]
     ordered = _resolve_stages(stages)
+    from applypilot.config import load_search_config
+    from applypilot.config_validation import ConfigError, validate_sources
+    validate_sources(sources)
+    if sources and "discover" not in ordered:
+        raise ConfigError("--source requires the discover stage")
+    load_search_config()
 
     # Banner
     mode = "streaming" if stream else "sequential"
@@ -521,6 +510,8 @@ def run_pipeline(
     console.print(f"  Workers:    {workers}")
     console.print(f"  Validation: {validation_mode}")
     console.print(f"  Stages:     {' -> '.join(ordered)}")
+    if "discover" in ordered:
+        console.print(f"  Sources:    {', '.join(validate_sources(sources))}")
 
     # Pre-run stats
     pre_stats = get_stats()
@@ -537,10 +528,10 @@ def run_pipeline(
     # Execute
     if stream:
         result = _run_streaming(ordered, min_score, workers=workers,
-                                validation_mode=validation_mode)
+                                validation_mode=validation_mode, sources=sources)
     else:
         result = _run_sequential(ordered, min_score, workers=workers,
-                                 validation_mode=validation_mode)
+                                 validation_mode=validation_mode, sources=sources)
 
     # Summary table
     final = get_stats()
@@ -592,7 +583,10 @@ def run_pipeline(
 
     # Final DB stats
     console.print(f"\n  [bold]DB Final State:[/bold]")
-    console.print(f"    Total jobs:     {final['total']}")
+    console.print(f"    Total jobs:     {final['total']} (source records)")
+    console.print(f"    Unique jobs:    {final['canonical_total']}")
+    console.print(f"    Active jobs:    {final['active_vacancies']}")
+    console.print(f"    Duplicate rows: {final['duplicate_records']}")
     console.print(f"    With desc:      {final['with_description']}")
     console.print(f"    Scored:         {final['scored']}")
     console.print(f"    Tailored:       {final['tailored']}")

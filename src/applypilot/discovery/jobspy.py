@@ -211,6 +211,7 @@ def _run_one_search(
     other_sites = [si for si in sites if si != "glassdoor"]
 
     all_dfs = []
+    failed_groups = 0
 
     # Run non-Glassdoor sites with original location
     if other_sites:
@@ -234,6 +235,7 @@ def _run_one_search(
             df = _scrape_with_retry(kwargs, max_retries=max_retries)
             all_dfs.append(df)
         except Exception as e:
+            failed_groups += 1
             log.error("[%s] (non-gd): %s", label, e)
 
     # Run Glassdoor separately with simplified location
@@ -255,11 +257,12 @@ def _run_one_search(
             gd_df = _scrape_with_retry(gd_kwargs, max_retries=max_retries)
             all_dfs.append(gd_df)
         except Exception as e:
+            failed_groups += 1
             log.error("[%s] (glassdoor): %s", label, e)
 
     if not all_dfs:
         log.error("[%s]: all sites failed", label)
-        return {"new": 0, "existing": 0, "errors": 1, "filtered": 0, "total": 0, "label": label}
+        return {"new": 0, "existing": 0, "errors": 1, "failed": 1, "filtered": 0, "total": 0, "label": label}
 
     import pandas as pd
     import warnings
@@ -269,7 +272,7 @@ def _run_one_search(
 
     if len(df) == 0:
         log.info("[%s] 0 results", label)
-        return {"new": 0, "existing": 0, "errors": 0, "filtered": 0, "total": 0, "label": label}
+        return {"new": 0, "existing": 0, "errors": int(bool(failed_groups)), "failed": 0, "filtered": 0, "total": 0, "label": label}
 
     # Filter by location before storing
     before = len(df)
@@ -287,7 +290,7 @@ def _run_one_search(
         msg += f", {filtered} filtered (location)"
     log.info(msg)
 
-    return {"new": new, "existing": existing, "errors": 0, "filtered": filtered, "total": before, "label": label}
+    return {"new": new, "existing": existing, "errors": int(bool(failed_groups)), "failed": 0, "filtered": filtered, "total": before, "label": label}
 
 
 # -- Single query search -----------------------------------------------------
@@ -408,6 +411,7 @@ def _full_crawl(
     total_new = 0
     total_existing = 0
     total_errors = 0
+    total_failed = 0
     completed = 0
 
     for s in searches:
@@ -420,6 +424,7 @@ def _full_crawl(
         total_new += result["new"]
         total_existing += result["existing"]
         total_errors += result["errors"]
+        total_failed += result.get("failed", 0)
 
         if completed % 5 == 0 or completed == len(searches):
             log.info("Progress: %d/%d queries done (%d new, %d dupes, %d errors)",
@@ -436,6 +441,8 @@ def _full_crawl(
         "new": total_new,
         "existing": total_existing,
         "errors": total_errors,
+        "failed": total_failed,
+        "attempted": len(searches),
         "db_total": db_total,
         "queries": len(searches),
     }

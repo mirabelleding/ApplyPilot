@@ -138,6 +138,12 @@ def init_db(db_path: Path | str | None = None) -> sqlite3.Connection:
 
     # Run migrations for any columns added after initial schema
     ensure_columns(conn)
+    from applypilot.discovery.ats_freshness import init_board_health
+    init_board_health(conn)
+    from applypilot.canonical import init_canonical_schema, refresh_canonical_jobs
+    init_canonical_schema(conn)
+    conn.commit()
+    refresh_canonical_jobs(conn)
 
     return conn
 
@@ -155,6 +161,17 @@ _ALL_COLUMNS: dict[str, str] = {
     "site": "TEXT",
     "strategy": "TEXT",
     "discovered_at": "TEXT",
+    "ats_provider": "TEXT",
+    "ats_board": "TEXT",
+    "ats_job_key": "TEXT",
+    "posted_at": "TEXT",
+    "source_updated_at": "TEXT",
+    "last_seen_at": "TEXT",
+    "last_checked_at": "TEXT",
+    "closed_at": "TEXT",
+    "source_content_hash": "TEXT",
+    "is_active": "INTEGER NOT NULL DEFAULT 1",
+    "ats_missing_count": "INTEGER NOT NULL DEFAULT 0",
     # Enrichment
     "full_description": "TEXT",
     "application_url": "TEXT",
@@ -241,10 +258,15 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     if conn is None:
         conn = get_connection()
 
+    from applypilot.canonical import refresh_canonical_jobs
+    refresh_canonical_jobs(conn)
     stats: dict = {}
 
-    # Total jobs
+    # Source rows are retained for historical reporting.
     stats["total"] = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    stats["canonical_total"] = conn.execute("SELECT COUNT(*) FROM canonical_vacancies").fetchone()[0]
+    stats["duplicate_records"] = conn.execute("SELECT COALESCE(SUM(alias_count - 1),0) FROM canonical_vacancies").fetchone()[0]
+    stats["active_vacancies"] = conn.execute("SELECT COUNT(*) FROM canonical_vacancies WHERE is_active=1").fetchone()[0]
 
     # By site breakdown
     rows = conn.execute(
@@ -254,7 +276,7 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
 
     # Enrichment stage
     stats["pending_detail"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs WHERE detail_scraped_at IS NULL"
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE detail_scraped_at IS NULL"
     ).fetchone()[0]
 
     stats["with_description"] = conn.execute(
@@ -271,7 +293,7 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     ).fetchone()[0]
 
     stats["unscored"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
+        "SELECT COUNT(*) FROM jobs_work_queue "
         "WHERE full_description IS NOT NULL AND fit_score IS NULL"
     ).fetchone()[0]
 
@@ -301,7 +323,7 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     ).fetchone()[0]
 
     stats["untailored_eligible"] = conn.execute(
-        "SELECT COUNT(*) FROM jobs "
+        "SELECT COUNT(*) FROM jobs_work_queue "
         "WHERE fit_score >= 7 AND full_description IS NOT NULL "
         "AND tailored_resume_path IS NULL"
     ).fetchone()[0]
@@ -346,7 +368,7 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     stats["ready_to_apply"] = conn.execute(
         """
         SELECT COUNT(*)
-        FROM jobs
+        FROM jobs_work_queue
         WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
         AND applied_at IS NULL
         AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
@@ -436,6 +458,11 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
     }
 
     where = conditions.get(stage, "1=1")
+    table = "jobs"
+    if stage.startswith("pending_"):
+        from applypilot.canonical import refresh_canonical_jobs
+        refresh_canonical_jobs(conn)
+        table = "jobs_work_queue"
     params: list = []
 
     if "?" in where and min_score is not None:
@@ -447,7 +474,7 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
         where += " AND fit_score >= ?"
         params.append(min_score)
 
-    query = f"SELECT * FROM jobs WHERE {where} ORDER BY fit_score DESC NULLS LAST, discovered_at DESC"
+    query = f"SELECT * FROM {table} WHERE {where} ORDER BY fit_score DESC NULLS LAST, discovered_at DESC"
     if limit > 0:
         query += " LIMIT ?"
         params.append(limit)

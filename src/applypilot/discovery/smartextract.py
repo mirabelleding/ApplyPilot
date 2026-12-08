@@ -1083,7 +1083,9 @@ def _run_all(
     log.info("%d/%d PASS", passed, len(results))
 
     return {"total_new": total_new, "total_existing": total_existing,
-            "passed": passed, "total": len(results)}
+            "passed": passed, "total": len(results),
+            "attempted": len(results), "errors": len(results) - passed,
+            "failed": sum(r["status"] not in ("PASS", "PARTIAL") for r in results)}
 
 
 # -- Public entry point ------------------------------------------------------
