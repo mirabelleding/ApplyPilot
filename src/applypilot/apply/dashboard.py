@@ -140,7 +140,7 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
     table.add_column("Job", min_width=30, max_width=50, no_wrap=True)
     table.add_column("Status", width=10, justify="center")
     table.add_column("Time", width=6, justify="right")
-    table.add_column("Last Action", min_width=10, max_width=35, no_wrap=True)
+    table.add_column("Last Action", min_width=20, max_width=50, overflow="fold")
     table.add_column("Processed", width=9, justify="right")
     table.add_column("OK", width=4, justify="right", style="green")
     table.add_column("Fail Att.", width=9, justify="right", style="red")
@@ -173,7 +173,7 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
             job_text,
             status_text,
             elapsed,
-            s.last_action[:35] if s.last_action else "",
+            Text(s.last_action),
             str(len(s.application_results)),
             str(sum(v == "applied" for v in s.application_results.values())),
             str(s.jobs_failed),

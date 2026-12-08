@@ -651,7 +651,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 cur_actions = ws.actions if ws else 0
                                 update_state(worker_id,
                                              actions=cur_actions + 1,
-                                             last_action=desc[:35])
+                                             last_action=desc)
                     elif backend.name == "codex" and msg_type == "item.completed":
                         item = msg.get("item", {})
                         item_type = item.get("type")
