@@ -3,7 +3,6 @@
     "full_name": "YOUR_LEGAL_NAME",
     "preferred_name": "YOUR_PREFERRED_NAME",
     "email": "your.email@example.com",
-    "password": "",
     "phone": "",
     "address": "",
     "city": "",
@@ -33,7 +32,7 @@
     ]
   },
   "availability": {
-    "earliest_start_date": ""
+    "earliest_start_date": "Immediately"
   },
   "compensation": {
     "salary_expectation": 120000,
@@ -87,5 +86,6 @@
     "biometric_analysis": null,
     "secondary_data_usage": null,
     "legal_waivers": null
-  }
+  },
+  "application_instructions": []
 }

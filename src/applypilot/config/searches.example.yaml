@@ -58,21 +58,18 @@ queries:
 locations:
   - location: "San Francisco, CA"
     remote: false
-  - location: "Remote"
+  - location: "United States"
     remote: true
+
+# Exclude explicitly fully remote vacancies across discovery providers when false.
+include_remote: true
 
 # Discovery location filters (case-insensitive substring matching)
 location_accept:
   - "San Francisco"
   - "Bay Area"
-  - "SF"
-  - "California"
-  - "CA"
   - "Remote"
   - "Anywhere"
-  - "United States"
-  - "US"
-  - "USA"
 
 location_reject_non_remote: []
 
@@ -99,8 +96,9 @@ workday_location_filter: true
 ats_sources: [greenhouse, lever, ashby]
 ats_max_tier: 3
 ats_require_location: true
-# Restrict remote geography explicitly, e.g. [Canada]; [] retains legacy matching.
-ats_remote_countries: []
+# Countries from which the applicant can work remotely; [] retains legacy matching.
+# Country restrictions are checked when remote metadata is available.
+ats_remote_countries: [United States]
 ats_allow_unscoped_remote: false
 ats_max_post_age_hours: null  # unknown posting dates are retained
 ats_missing_threshold: 2     # consecutive complete snapshots before closure

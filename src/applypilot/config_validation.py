@@ -11,6 +11,7 @@ JOBSPY_SOURCES = ("linkedin", "indeed", "zip_recruiter", "glassdoor", "google", 
                   "bdjobs", "hellowork", "seek")
 NonEmpty = Annotated[str, Field(min_length=1)]
 Positive = Annotated[int, Field(gt=0)]
+Nonnegative = Annotated[int, Field(ge=0)]
 Tier = Annotated[int, Field(ge=1, le=3)]
 
 
@@ -73,6 +74,7 @@ class SearchConfig(_Model):
     exclude_titles: list[str] = Field(default_factory=list)
     workday_max_tier: Tier = 2
     workday_location_filter: bool = True
+    include_remote: bool = True
     ats_sources: list[str] = Field(default_factory=lambda: list(ATS_SOURCES))
     ats_max_tier: Tier = 3
     ats_require_location: bool = True
@@ -111,10 +113,10 @@ class Personal(_Model):
 
 
 class Compensation(_Model):
-    salary_expectation: int | float
+    salary_expectation: Nonnegative
     salary_currency: str = "USD"
-    salary_range_min: int | float | None = None
-    salary_range_max: int | float | None = None
+    salary_range_min: Nonnegative | None = None
+    salary_range_max: Nonnegative | None = None
 
     @model_validator(mode="after")
     def ordered_range(self):

@@ -32,6 +32,7 @@ from applypilot import config
 from applypilot.config import CONFIG_DIR
 from applypilot.database import get_connection, init_db, store_jobs, get_stats
 from applypilot.llm import get_client
+from applypilot.discovery.ats_locations import remote_allowed
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +99,8 @@ def _store_jobs_filtered(
     new = 0
     existing = 0
     filtered = 0
-    exclude_titles = config.load_search_config().get("exclude_titles", [])
+    search_cfg = config.load_search_config()
+    exclude_titles = search_cfg.get("exclude_titles", [])
 
     for job in jobs:
         url = job.get("url")
@@ -106,7 +108,9 @@ def _store_jobs_filtered(
              continue
         if not url:
             continue
-        if not _location_ok(job.get("location"), accept_locs, reject_locs):
+        if not remote_allowed(job.get("location"), search_cfg) or not _location_ok(
+            job.get("location"), accept_locs, reject_locs
+        ):
             filtered += 1
             continue
         try:

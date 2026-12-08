@@ -1,8 +1,11 @@
+import json
+import os
 import time
 
 from mcp.server import MCPServer
 
-from applypilot.integrations.gmail import get_gmail_service
+from applypilot.integrations.gmail import GmailAuthorizationRequired, GmailMailboxMismatch, get_gmail_service
+from applypilot.integrations.recruitment_mail import poll_mailbox
 
 mcp = MCPServer("ApplyPilot Gmail")
 
@@ -10,14 +13,40 @@ mcp = MCPServer("ApplyPilot Gmail")
 @mcp.tool()
 def mailbox_status() -> dict:
     """Check the authorized recruitment mailbox."""
-    service = get_gmail_service()
+    try:
+        service = get_gmail_service()
+        profile = service.users().getProfile(userId="me").execute()
+        return {"status": "ok", "authenticated": True, "email": profile["emailAddress"]}
+    except GmailAuthorizationRequired:
+        return {"status": "gmail_auth_required", "authenticated": False}
+    except GmailMailboxMismatch:
+        return {"status": "gmail_unavailable", "authenticated": False, "reason": "mailbox_mismatch"}
+    except Exception:
+        return {"status": "gmail_unavailable", "authenticated": False}
 
-    profile = service.users().getProfile(userId="me").execute()
 
-    return {
-        "authenticated": True,
-        "email": profile["emailAddress"],
-    }
+@mcp.tool()
+def check_recruitment_email() -> dict:
+    """Report recent verification delivery metadata for the current application only.
+
+    No message bodies, subjects, codes, or URLs are returned. The applicant
+    must complete any verification challenge themselves.
+    """
+    try:
+        context = json.loads(os.environ.get("APPLYPILOT_MAIL_CONTEXT", ""))
+        scope, started_at = context["scope"], float(context["started_at"])
+        if not isinstance(scope, dict) or not {"provider", "tenant", "host", "key"} <= scope.keys():
+            raise ValueError("Missing scope")
+    except (ValueError, KeyError, TypeError):
+        return {"status": "ambiguous_verification", "matching_messages": 0}
+    try:
+        service = get_gmail_service()
+        mailbox = service.users().getProfile(userId="me").execute()["emailAddress"]
+        return poll_mailbox(service, scope, mailbox, started_at)
+    except GmailAuthorizationRequired:
+        return {"status": "gmail_auth_required", "matching_messages": 0}
+    except Exception:
+        return {"status": "gmail_unavailable", "matching_messages": 0}
 
 
 @mcp.tool()

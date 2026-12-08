@@ -69,7 +69,7 @@ def build_playwright_override_args(cdp_port: int) -> list[str]:
     ]
 
 
-def build_gmail_override_args() -> list[str]:
+def build_gmail_override_args(mail_context: str = "") -> list[str]:
     return [
         "-c",
         f"mcp_servers.gmail.command={json.dumps(sys.executable)}",
@@ -84,4 +84,8 @@ def build_gmail_override_args() -> list[str]:
         'mcp_servers.gmail.tools.mailbox_status.approval_mode="approve"',
         "-c",
         'mcp_servers.gmail.tools.check_test_email.approval_mode="approve"',
+        "-c",
+        'mcp_servers.gmail.tools.check_recruitment_email.approval_mode="approve"',
+        "-c",
+        f"mcp_servers.gmail.env.APPLYPILOT_MAIL_CONTEXT={json.dumps(mail_context)}",
     ]

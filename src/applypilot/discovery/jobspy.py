@@ -16,6 +16,7 @@ from jobspy import scrape_jobs
 
 from applypilot import config
 from applypilot.database import get_connection, init_db, store_jobs
+from applypilot.discovery.ats_locations import remote_allowed
 
 log = logging.getLogger(__name__)
 
@@ -117,12 +118,22 @@ def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> 
 
 # -- DB storage (JobSpy DataFrame -> SQLite) ---------------------------------
 
-def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str) -> tuple[int, int]:
+def _jobspy_location(row) -> str | None:
+    location = row.get("location")
+    location = None if str(location).casefold() in ("none", "nan", "<na>", "") else str(location)
+    if str(row.get("is_remote", False)).casefold() in ("true", "1", "1.0"):
+        return f"{location} (Remote)" if location else "Remote"
+    return location
+
+
+def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
+                         search_cfg: dict | None = None) -> tuple[int, int]:
     """Store JobSpy DataFrame results into the DB. Returns (new, existing)."""
     now = datetime.now(timezone.utc).isoformat()
     new = 0
     existing = 0
-    exclude_titles = config.load_search_config().get("exclude_titles", [])
+    search_cfg = config.load_search_config() if search_cfg is None else search_cfg
+    exclude_titles = search_cfg.get("exclude_titles", [])
 
     for _, row in df.iterrows():
         url = str(row.get("job_url", ""))
@@ -133,7 +144,9 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str) -> tup
         if config.title_excluded(title, exclude_titles):
             continue
         company = str(row.get("company", "")) if str(row.get("company", "")) != "nan" else None
-        location_str = str(row.get("location", "")) if str(row.get("location", "")) != "nan" else None
+        location_str = _jobspy_location(row)
+        if not remote_allowed(location_str, search_cfg):
+            continue
 
         # Build salary string from min/max
         salary = None
@@ -151,11 +164,7 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str) -> tup
 
         description = str(row.get("description", "")) if str(row.get("description", "")) != "nan" else None
         site_name = str(row.get("site", source_label))
-        is_remote = row.get("is_remote", False)
-
         site_label = f"{site_name}"
-        if is_remote:
-            location_str = f"{location_str} (Remote)" if location_str else "Remote"
 
         strategy = "jobspy"
 
@@ -198,6 +207,7 @@ def _run_one_search(
     accept_locs: list[str],
     reject_locs: list[str],
     glassdoor_map: dict,
+    search_cfg: dict | None = None,
 ) -> dict:
     """Run a single search query and store results in DB."""
     s = search
@@ -277,13 +287,13 @@ def _run_one_search(
     # Filter by location before storing
     before = len(df)
     df = df[df.apply(lambda row: _location_ok(
-        str(row.get("location", "")) if str(row.get("location", "")) != "nan" else None,
+        _jobspy_location(row),
         accept_locs, reject_locs,
     ), axis=1)]
     filtered = before - len(df)
 
     conn = get_connection()
-    new, existing = store_jobspy_results(conn, df, s["query"])
+    new, existing = store_jobspy_results(conn, df, s["query"], search_cfg=search_cfg)
 
     msg = f"[{label}] {before} results -> {new} new, {existing} dupes"
     if filtered:
@@ -392,6 +402,8 @@ def _full_crawl(
     searches = []
     for q in queries:
         for loc in locs:
+            if loc.get("remote", False) and not search_cfg.get("include_remote", True):
+                continue
             searches.append({
                 "query": q["query"],
                 "location": loc["location"],
@@ -418,7 +430,7 @@ def _full_crawl(
         result = _run_one_search(
             s, sites, results_per_site, hours_old,
             proxy_config, defaults, max_retries,
-            accept_locs, reject_locs, glassdoor_map,
+            accept_locs, reject_locs, glassdoor_map, search_cfg=search_cfg,
         )
         completed += 1
         total_new += result["new"]
@@ -472,6 +484,8 @@ def run_discovery(cfg: dict | None = None) -> dict:
 
     proxy = cfg.get("proxy")
     sites = cfg.get("sites")
+    if sites == []:
+        return {"status": "skipped", "new": 0, "existing": 0, "errors": 0, "attempted": 0}
     results_per_site = cfg.get("defaults", {}).get("results_per_site", 100)
     hours_old = cfg.get("defaults", {}).get("hours_old", 72)
     tiers = cfg.get("tiers")

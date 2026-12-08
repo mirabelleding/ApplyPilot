@@ -369,6 +369,19 @@ APPLYPILOT_GMAIL_ENABLED=true
 > application is in Testing mode expire after seven days.
 > Reauthorization may be required.
 
+### Recruitment email diagnostics
+
+Run `applypilot doctor` to check the authorized mailbox. Both Codex and
+Claude receive the scoped Gmail MCP integration when enabled.
+The mailbox tool checks recent employer-related verification delivery
+metadata only, not message bodies, codes, or authentication links.
+Concurrent workers cannot acquire jobs for the same identified employer
+while another application is in progress.
+
+Applications requiring human verification are recorded for manual review.
+Workers close their browser normally and continue processing eligible jobs;
+no timed intervention window is required.
+
 ### Security
 
 - Gmail access is restricted to read-only OAuth permissions.

@@ -556,6 +556,20 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
                         "Set LLM_PROVIDER in ~/.applypilot/.env (run 'applypilot init')"))
 
     # --- Tier 3 checks ---
+    import os
+    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+        try:
+            from applypilot.integrations.gmail_mcp import mailbox_status
+            info = mailbox_status()
+            status = info.get("status", "gmail_unavailable")
+            results.append(("Gmail mailbox", ok_mark if status == "ok" else warn_mark, status))
+        except ImportError:
+            results.append(("Gmail dependencies", fail_mark, "Install with pip install -e '.[gmail]'"))
+        except Exception:
+            results.append(("Gmail mailbox", warn_mark, "gmail_unavailable"))
+    else:
+        results.append(("Gmail integration", warn_mark, "Disabled"))
+
     backend = get_agent_backend()
     results.append(("Agent backend", ok_mark, backend))
     if backend == "codex":

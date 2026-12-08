@@ -76,9 +76,9 @@ if platform.system() != "Windows":
 # MCP config
 # ---------------------------------------------------------------------------
 
-def _make_mcp_config(cdp_port: int) -> dict:
+def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
     """Build MCP config dict for a specific CDP port."""
-    return {
+    mcp_config = {
         "mcpServers": {
             "playwright": {
                 "command": "npx",
@@ -90,14 +90,24 @@ def _make_mcp_config(cdp_port: int) -> dict:
             },
         }
     }
+    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+        mcp_config["mcpServers"]["gmail"] = {
+            "command": sys.executable,
+            "args": ["-m", "applypilot.integrations.gmail_mcp"],
+            "env": {
+                "APPLYPILOT_DIR": str(config.APP_DIR.resolve()),
+                "APPLYPILOT_MAIL_CONTEXT": mail_context,
+            },
+        }
+    return mcp_config
 
 
-def _make_codex_overrides(cdp_port: int) -> list[str]:
+def _make_codex_overrides(cdp_port: int, mail_context: str = "") -> list[str]:
     """Build `codex exec -c` overrides for Playwright MCP."""
     args = build_playwright_override_args(cdp_port)
 
     if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
-        args.extend(build_gmail_override_args())
+        args.extend(build_gmail_override_args(mail_context))
 
     return args
 
@@ -129,6 +139,10 @@ def acquire_job(
         from applypilot.canonical import refresh_canonical_jobs, resolve_target
         refresh_canonical_jobs(conn)
         register_application_guard(conn)
+        from applypilot.integrations.recruitment_mail import register_employer_guard
+        register_employer_guard(
+            conn, enabled=os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true",
+        )
 
         if target_url:
             target = resolve_target(conn, target_url)
@@ -144,6 +158,7 @@ def acquire_job(
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
                   AND unique_application_candidate(url, application_url)
+                  AND unique_employer_candidate(url, application_url, site)
                   AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
                 LIMIT 1
             """, (
@@ -184,6 +199,7 @@ def acquire_job(
                 WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
                   AND unique_application_candidate(url, application_url)
+                  AND unique_employer_candidate(url, application_url, site)
                   AND (
                       {ready_status}
                       OR (
@@ -424,6 +440,7 @@ def _build_agent_command(
     port: int,
     worker_id: int,
     worker_dir: Path,
+    mail_context: str = "",
 ) -> tuple[list[str], Path | None]:
     """Build the runtime command for the selected backend."""
     if backend_name == "codex":
@@ -440,7 +457,7 @@ def _build_agent_command(
             "--skip-git-repo-check",
             "--output-last-message",
             str(last_message_path),
-            *_make_codex_overrides(port),
+            *_make_codex_overrides(port, mail_context),
             "-",
         ]
         return cmd, last_message_path
@@ -556,11 +573,13 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     )
 
     backend = get_agent_backend(agent, model=model)
+    from applypilot.integrations.recruitment_mail import build_mail_context
+    mail_context = build_mail_context(job)
 
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
     if backend.name == "claude":
         mcp_config_path.write_text(
-            json.dumps(_make_mcp_config(port)),
+            json.dumps(_make_mcp_config(port, mail_context)),
             encoding="utf-8",
         )
 
@@ -575,6 +594,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         port,
         worker_id,
         worker_dir,
+        mail_context,
     )
 
     update_state(
@@ -940,6 +960,10 @@ REVIEW_REASONS = {
     "missing_referral_source",
     "authentication_or_account_access",
     "ambiguous_location",
+    "gmail_unavailable",
+    "gmail_auth_required",
+    "ambiguous_verification",
+    "email_delivery_timeout",
 }
 
 HUMAN_REASONS = {

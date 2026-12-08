@@ -22,6 +22,7 @@ import yaml
 from applypilot import config
 from applypilot.config import CONFIG_DIR
 from applypilot.database import get_connection, init_db
+from applypilot.discovery.ats_locations import remote_allowed
 
 log = logging.getLogger(__name__)
 
@@ -351,6 +352,7 @@ def _process_one(
     location_filter: bool,
     accept_locs: list[str],
     reject_locs: list[str],
+    search_cfg: dict | None = None,
 ) -> dict:
     """Search one employer, fetch details, store results."""
     emp = employers[employer_key]
@@ -376,6 +378,11 @@ def _process_one(
     except Exception as e:
         log.error("%s: ERROR fetching details for '%s': %s", emp["name"], search_text, e)
 
+    search_cfg = config.load_search_config() if search_cfg is None else search_cfg
+    jobs = [
+        job for job in jobs
+        if remote_allowed(" | ".join(str(job.get(key) or "") for key in ("location", "remote_type")), search_cfg)
+    ]
     conn = get_connection()
     new, existing = store_results(conn, jobs, employers)
     log.info("%s: %d new, %d already in DB", emp["name"], new, existing)
@@ -395,6 +402,7 @@ def scrape_employers(
     accept_locs: list[str] | None = None,
     reject_locs: list[str] | None = None,
     workers: int = 1,
+    search_cfg: dict | None = None,
 ) -> dict:
     """Run full scrape: search -> filter -> detail -> store.
 
@@ -427,7 +435,7 @@ def scrape_employers(
             futures = {
                 pool.submit(
                     _process_one, key, employers, search_text,
-                    location_filter, accept_locs, reject_locs,
+                    location_filter, accept_locs, reject_locs, search_cfg,
                 ): key
                 for key in valid_keys
             }
@@ -450,7 +458,7 @@ def scrape_employers(
         for key in valid_keys:
             result = _process_one(
                 key, employers, search_text,
-                location_filter, accept_locs, reject_locs,
+                location_filter, accept_locs, reject_locs, search_cfg,
             )
             completed += 1
             total_new += result["new"]
@@ -534,6 +542,7 @@ def run_workday_discovery(employers: dict | None = None, workers: int = 1) -> di
             accept_locs=accept_locs,
             reject_locs=reject_locs,
             workers=workers,
+            search_cfg=search_cfg,
         )
         grand_new += result["new"]
         grand_existing += result["existing"]

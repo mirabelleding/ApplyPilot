@@ -33,12 +33,30 @@ def _literal(text, pattern):
     return bool(pattern) and _match(text, re.escape(pattern))
 
 
+def is_fully_remote(location: str | None) -> bool:
+    """Recognize explicit fully remote metadata, excluding hybrid/onsite roles."""
+    return bool(location and _REMOTE.search(location) and not _PHYSICAL.search(location))
+
+
+def remote_allowed(location: str | None, search: dict) -> bool:
+    """Apply the shared remote preference without changing legacy physical filters."""
+    if not is_fully_remote(location):
+        return True
+    if not search.get("include_remote", True):
+        return False
+    if search.get("ats_remote_countries"):
+        return location_matches(location, search)
+    return True
+
+
 def location_matches(location, search):
     if not location or not location.strip():
         return not search.get("ats_require_location", True)
     accept = search.get("location_accept") or []
     reject = search.get("location_reject_non_remote") or []
-    remote = bool(_REMOTE.search(location)) and not _PHYSICAL.search(location)
+    remote = is_fully_remote(location)
+    if remote and not search.get("include_remote", True):
+        return False
     if not remote:
         # Do not let 'Remote' satisfy an onsite/hybrid location constraint.
         physical = [p for p in accept if not _REMOTE.search(p)]

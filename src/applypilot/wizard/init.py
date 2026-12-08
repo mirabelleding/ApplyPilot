@@ -30,6 +30,13 @@ from applypilot.config import (
     SEARCH_CONFIG_PATH,
     ensure_dirs,
 )
+from applypilot.config_validation import (
+    ATS_SOURCES,
+    JOBSPY_SOURCES,
+    ProfileConfig,
+    SearchConfig,
+    validate_config,
+)
 from applypilot.resume import ingest_resume_source
 
 console = Console()
@@ -107,6 +114,32 @@ def _setup_resume() -> None:
 # Profile
 # ---------------------------------------------------------------------------
 
+def _ask_nonempty(message: str, **kwargs) -> str:
+    while True:
+        value = Prompt.ask(message, **kwargs).strip()
+        if value:
+            return value
+        console.print("[red]A nonempty value is required.[/red]")
+
+
+def _ask_csv(message: str, default: str, choices: tuple[str, ...] = ()) -> list[str]:
+    """Prompt for a nonempty list, or allow 'none' for source selections."""
+    while True:
+        raw = Prompt.ask(message, default=default).strip()
+        if choices and raw.casefold() == "none":
+            return []
+        values = [value.strip() for value in raw.split(",") if value.strip()]
+        if choices:
+            values = [value.lower() for value in values]
+            if not values or any(value not in choices for value in values):
+                console.print("Choose from " + ", ".join(choices) + ", or none.", style="red")
+                continue
+        elif not values:
+            console.print("[red]Enter at least one value.[/red]")
+            continue
+        return list(dict.fromkeys(values))
+
+
 def _setup_profile() -> dict:
     """Walk through profile questions and return a nested profile dict."""
     console.print(Panel("[bold]Step 2: Profile[/bold]\nTell ApplyPilot about yourself. This powers scoring, tailoring, and auto-fill."))
@@ -115,15 +148,15 @@ def _setup_profile() -> dict:
 
     # -- Personal --
     console.print("\n[bold cyan]Personal Information[/bold cyan]")
-    full_name = Prompt.ask("Full name")
+    full_name = _ask_nonempty("Full name")
     profile["personal"] = {
         "full_name": full_name,
         "preferred_name": Prompt.ask("Preferred/nickname (leave blank to use first name)", default=""),
-        "email": Prompt.ask("Professional contact email"),
+        "email": _ask_nonempty("Professional contact email"),
         "phone": Prompt.ask("Phone number", default=""),
-        "city": Prompt.ask("City"),
+        "city": _ask_nonempty("City"),
         "province_state": Prompt.ask("Province/State (e.g. Ontario, California)", default=""),
-        "country": Prompt.ask("Country"),
+        "country": _ask_nonempty("Country"),
         "postal_code": Prompt.ask("Postal/ZIP code", default=""),
         "address": Prompt.ask("Street address (optional, used for form auto-fill)", default=""),
         "linkedin_url": Prompt.ask("LinkedIn URL", default=""),
@@ -186,7 +219,7 @@ def _setup_profile() -> dict:
         minimum = IntPrompt.ask("Minimum annual salary", default=salary)
         maximum = IntPrompt.ask("Maximum annual salary", default=salary)
 
-        if 0 < minimum <= salary <= maximum:
+        if 0 <= minimum <= salary <= maximum:
             break
 
         console.print("[red]Expected salary must fall within the salary range.[/red]")
@@ -214,10 +247,14 @@ def _setup_profile() -> dict:
     console.print("\n[bold cyan]Skills[/bold cyan] (comma-separated)")
     langs = Prompt.ask("Programming languages", default="")
     frameworks = Prompt.ask("Frameworks & libraries", default="")
+    databases = Prompt.ask("Databases", default="")
+    devops = Prompt.ask("DevOps & infrastructure", default="")
     tools = Prompt.ask("Tools & platforms (e.g. Docker, AWS, Git)", default="")
     profile["skills_boundary"] = {
         "programming_languages": [s.strip() for s in langs.split(",") if s.strip()],
         "frameworks": [s.strip() for s in frameworks.split(",") if s.strip()],
+        "databases": [s.strip() for s in databases.split(",") if s.strip()],
+        "devops": [s.strip() for s in devops.split(",") if s.strip()],
         "tools": [s.strip() for s in tools.split(",") if s.strip()],
     }
 
@@ -250,9 +287,16 @@ def _setup_profile() -> dict:
 
     profile["education_field_aliases"] = {}
 
-    profile["screening_answers"] = {}
+    profile["screening_answers"] = dict.fromkeys((
+        "requires_reasonable_accommodation", "willing_to_relocate", "willing_to_travel",
+    ))
 
-    profile["consent"] = {}
+    profile["consent"] = dict.fromkeys((
+        "recruitment_portal_terms", "recruitment_data_processing", "future_opportunities",
+        "marketing_communications", "background_check", "interview_recording",
+        "interview_transcription", "ai_assisted_evaluation", "biometric_analysis",
+        "secondary_data_usage", "legal_waivers",
+    ))
 
     profile["eeo_voluntary"].update({
         "sex": None,
@@ -261,7 +305,8 @@ def _setup_profile() -> dict:
 
     # -- Application instruction --
     profile["application_instructions"] = []
-    # Save
+    # Save only a validated profile.
+    validate_config(profile, ProfileConfig, str(PROFILE_PATH))
     PROFILE_PATH.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
     console.print(f"\n[green]Profile saved to {PROFILE_PATH}[/green]")
     return profile
@@ -285,7 +330,7 @@ def _setup_searches(profile: dict) -> None:
     city = personal["city"]
     country = personal["country"]
 
-    location = Prompt.ask(
+    location = _ask_nonempty(
         "Onsite or hybrid search location",
         default=city,
     )
@@ -295,16 +340,19 @@ def _setup_searches(profile: dict) -> None:
         default=True,
     )
 
-    roles_raw = Prompt.ask(
+    roles = _ask_csv(
         "Target job titles (comma-separated)",
         default=profile["experience"]["target_role"] or "Software Engineer",
     )
-
-    roles = [r.strip() for r in roles_raw.split(",") if r.strip()]
-
-    sites_raw = Prompt.ask(
-        "JobSpy discovery sites (comma-separated)",
+    sites = _ask_csv(
+        "JobSpy discovery sites (comma-separated, or none)",
         default="indeed, linkedin",
+        choices=JOBSPY_SOURCES,
+    )
+    ats_sources = _ask_csv(
+        "Public ATS sources (comma-separated, or none)",
+        default=", ".join(ATS_SOURCES),
+        choices=ATS_SOURCES,
     )
 
     preferences = Prompt.ask(
@@ -320,15 +368,14 @@ def _setup_searches(profile: dict) -> None:
         "locations": [
             {"location": location, "remote": False}
         ],
-        "location_accept": [city],
+        "location_accept": [location.split(",")[0].strip() or location],
         "location_reject_non_remote": [],
-        "sites": [
-            s.strip().lower()
-            for s in sites_raw.split(",")
-            if s.strip()
-        ],
+        "sites": sites,
+        "ats_sources": ats_sources,
+        "include_remote": remote,
+        "ats_remote_countries": [country] if remote else [],
         "location": {
-            "accept_patterns": [city],
+            "accept_patterns": [location.split(",")[0].strip() or location],
         },
     })
 
@@ -350,7 +397,7 @@ def _setup_searches(profile: dict) -> None:
     })
 
     location_preference = (
-        f"Accept onsite or hybrid positions in {city}."
+        f"Accept onsite or hybrid positions in {location}."
     )
 
     if remote:
@@ -366,6 +413,7 @@ def _setup_searches(profile: dict) -> None:
         "Assign zero desirability to explicitly incompatible positions."
     )
 
+    validate_config(search_config, SearchConfig, str(SEARCH_CONFIG_PATH))
     SEARCH_CONFIG_PATH.write_text(
         yaml.safe_dump(
             search_config,

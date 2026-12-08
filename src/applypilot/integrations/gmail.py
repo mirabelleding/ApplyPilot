@@ -1,3 +1,7 @@
+import os
+from tempfile import NamedTemporaryFile
+
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -15,37 +19,55 @@ SCOPES = [
 ]
 
 
+class GmailAuthorizationRequired(RuntimeError):
+    """The dedicated mailbox needs authorization or reauthorization."""
+
+
+class GmailMailboxMismatch(RuntimeError):
+    """The authorized account does not match the configured mailbox."""
+
+
+def _save_token(credentials) -> None:
+    GMAIL_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=GMAIL_DIR, delete=False) as file:
+            path = file.name
+            file.write(credentials.to_json())
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(path, GMAIL_TOKEN_PATH)
+    finally:
+        if path is not None and os.path.exists(path):
+            os.unlink(path)
+
+
+
 def get_gmail_service(*, interactive: bool = False):
     credentials = None
-
     if GMAIL_TOKEN_PATH.exists():
-        credentials = Credentials.from_authorized_user_file(
-            str(GMAIL_TOKEN_PATH),
-            SCOPES,
-        )
+        try:
+            credentials = Credentials.from_authorized_user_file(str(GMAIL_TOKEN_PATH), SCOPES)
+        except (ValueError, OSError):
+            if not interactive:
+                raise GmailAuthorizationRequired("Gmail authorization required.") from None
 
+    changed = False
     if not credentials or not credentials.valid:
         if credentials and credentials.expired and credentials.refresh_token:
-            credentials.refresh(Request())
-        elif interactive:
-            flow = InstalledAppFlow.from_client_secrets_file(
-                str(GMAIL_CREDENTIALS_PATH),
-                SCOPES,
-            )
+            try:
+                credentials.refresh(Request())
+                changed = True
+            except RefreshError:
+                credentials = None
+        if not credentials or not credentials.valid:
+            if not interactive:
+                raise GmailAuthorizationRequired("Gmail authorization required.")
+            flow = InstalledAppFlow.from_client_secrets_file(str(GMAIL_CREDENTIALS_PATH), SCOPES)
             credentials = flow.run_local_server(port=0)
-        else:
-            raise RuntimeError("Gmail authorization required.")
+            changed = True
 
-        GMAIL_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-
-        GMAIL_TOKEN_PATH.touch(mode=0o600, exist_ok=True)
-        GMAIL_TOKEN_PATH.chmod(0o600)
-        GMAIL_TOKEN_PATH.write_text(
-            credentials.to_json(),
-            encoding="utf-8",
-        )
-
-    service = build("gmail", "v1", credentials=credentials)
+    service = build("gmail", "v1", credentials=credentials, cache_discovery=False)
 
     expected_email = load_profile()["portal_credentials"]["email"]
 
@@ -56,10 +78,12 @@ def get_gmail_service(*, interactive: bool = False):
     )
 
     if actual_email.casefold() != expected_email.casefold():
-        raise RuntimeError(
+        raise GmailMailboxMismatch(
             "Authorized Gmail account does not match portal credentials."
         )
 
+    if changed:
+        _save_token(credentials)
     return service
 
 
