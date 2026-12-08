@@ -1007,6 +1007,20 @@ report RESULT:EXCLUDED:expired.
 
 Distinguish technical failures from missing applicant
 information, access restrictions, and human verification.
+- HTTP 429 without an active security challenge:
+  RESULT:FAILED:rate_limited.
+- Explicit access denial or persistent security restriction:
+  RESULT:NEEDS_REVIEW:site_blocked.
+- Active challenge requiring human participation:
+  RESULT:HUMAN_REQUIRED:captcha.
+- Confirmed maintenance or service interruption:
+  RESULT:FAILED:service_unavailable.
+
+Do not classify every inaccessible page as a CAPTCHA
+or service outage.
+
+Respect server-provided retry intervals and access restrictions.
+Stop requests to a restricted site.
 """
 
     return prompt
