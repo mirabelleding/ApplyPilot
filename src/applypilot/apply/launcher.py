@@ -88,10 +88,6 @@ def _make_mcp_config(cdp_port: int) -> dict:
                     f"--viewport-size={config.DEFAULTS['viewport']}",
                 ],
             },
-            "gmail": {
-                "command": "npx",
-                "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp"],
-            },
         }
     }
 
@@ -607,11 +603,29 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                              last_action=desc[:35])
                     elif backend.name == "codex" and msg_type == "item.completed":
                         item = msg.get("item", {})
-                        if item.get("type") == "agent_message":
+                        item_type = item.get("type")
+
+                        if item_type == "agent_message":
                             text = item.get("text", "")
                             if text:
                                 text_parts.append(text)
                                 lf.write(text + "\n")
+
+                        elif item_type == "mcp_tool_call":
+                            server = item.get("server", "unknown")
+                            tool = item.get("tool", "unknown")
+                            status = item.get("status", "unknown")
+
+                            desc = f"{server}/{tool}: {status}"
+                            lf.write(f"  >> {desc}\n")
+
+                            ws = get_state(worker_id)
+
+                            update_state(
+                                worker_id,
+                                actions=(ws.actions if ws else 0) + 1,
+                                last_action=desc,
+                            )
                     elif msg_type == "turn.completed":
                         continue
                     elif msg_type == "result":

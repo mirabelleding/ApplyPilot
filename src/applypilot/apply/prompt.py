@@ -664,7 +664,7 @@ def build_prompt(job: dict, tailored_resume: str,
     - Verify that all mandatory fields contain committed,
       valid values rather than merely visible text.
     - Resolve all validation errors before submission.
-    - Do not report success unless submission is explicitly confirmed.
+    - Do not report APPLIED unless submission is explicitly confirmed.
     """
 
     if save_page:
@@ -688,12 +688,13 @@ def build_prompt(job: dict, tailored_resume: str,
     """
 
     if dry_run:
-      submit_instruction += """
-      Do NOT click the final Submit/Apply button.
-      Complete and validate the application without submitting it.
-      Output RESULT:DRY_RUN only when the application is ready
-      for submission.
-      """
+        submit_instruction += """
+        Do NOT click the final Submit/Apply button.
+        Complete and validate the application without submitting it.
+        When the application is ready for submission, output
+        RESULT:DRY_RUN and terminate the workflow immediately.
+        Do not perform any post-submission steps.
+        """
     else:
         submit_instruction += """
     Submit the application after completing the final validation
@@ -752,7 +753,8 @@ Cover Letter PDF (upload if asked): {cl_upload_path or "N/A"}
 
 == STEP-BY-STEP ==
 1. browser_navigate to the job URL.
-2. browser_snapshot to read the page. Then run CAPTCHA DETECT (see CAPTCHA section). If a CAPTCHA is found, solve it before continuing.
+2. Inspect the page and establish whether the posting is accessible.
+   Follow CAPTCHA AND HUMAN VERIFICATION when applicable.
 3. LOCATION CHECK. Read the page for location info. If not eligible, output RESULT and stop.
 4. Open the application form and inspect the resulting page.
    If applications are accepted exclusively by email,
@@ -774,7 +776,9 @@ Cover Letter PDF (upload if asked): {cl_upload_path or "N/A"}
    For Workday, follow the STRUCTURED RECORD VALIDATION protocol before advancing.
 9. Answer screening questions using the rules above.
 10. {submit_instruction}
-11. After submit: browser_snapshot. Run CAPTCHA DETECT -- submit buttons often trigger invisible CAPTCHAs. If found, solve it (the form will auto-submit once the token clears, or you may need to click Submit again). Then check for new tabs (browser_tabs action: "list"). Switch to newest, close old. Snapshot to confirm submission. Look for "thank you" or "application received".
+11. In normal submission mode only, inspect the resulting page
+    and any newly opened tabs to establish the submission outcome.
+    Do not submit again if the outcome is uncertain.
 12. Output your result.
 
 == RESULT CODES (output EXACTLY one) ==
