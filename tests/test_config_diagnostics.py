@@ -1,6 +1,14 @@
 import pytest
-from applypilot.config_validation import (ConfigError, SearchConfig, ProfileConfig, EmployerRegistry,
-                                          ExecutionSettings, validate_config, validate_sources)
+
+from applypilot.config_validation import (
+    ConfigError,
+    EmployerRegistry,
+    ExecutionSettings,
+    ProfileConfig,
+    SearchConfig,
+    validate_config,
+    validate_sources,
+)
 from applypilot.discovery.results import DiscoveryResult, summarize
 
 

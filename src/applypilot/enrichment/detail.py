@@ -24,10 +24,9 @@ from playwright.sync_api import sync_playwright
 
 from applypilot import config
 from applypilot.config import DB_PATH
-from applypilot.database import get_connection, init_db, ensure_columns
+from applypilot.database import ensure_columns, get_connection, init_db
 from applypilot.llm import get_client
 from applypilot.urls import normalize_linkedin_url
-
 
 log = logging.getLogger(__name__)
 

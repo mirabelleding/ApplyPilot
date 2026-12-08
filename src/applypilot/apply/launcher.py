@@ -135,14 +135,16 @@ def acquire_job(
 
     try:
         conn.execute("BEGIN IMMEDIATE")
-        from applypilot.job_identity import register_application_guard
         from applypilot.canonical import refresh_canonical_jobs, resolve_target
+        from applypilot.job_identity import register_application_guard
         refresh_canonical_jobs(conn)
         register_application_guard(conn)
         from applypilot.integrations.recruitment_mail import register_employer_guard
         register_employer_guard(
             conn, enabled=os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true",
         )
+        from applypilot.apply.scheduling import register_ats_guard
+        register_ats_guard(conn)
 
         if target_url:
             target = resolve_target(conn, target_url)
@@ -159,6 +161,7 @@ def acquire_job(
                   AND applied_at IS NULL
                   AND unique_application_candidate(url, application_url)
                   AND unique_employer_candidate(url, application_url, site)
+                  AND available_ats_candidate(url, application_url)
                   AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
                 LIMIT 1
             """, (
@@ -200,6 +203,7 @@ def acquire_job(
                   AND applied_at IS NULL
                   AND unique_application_candidate(url, application_url)
                   AND unique_employer_candidate(url, application_url, site)
+                  AND available_ats_candidate(url, application_url)
                   AND (
                       {ready_status}
                       OR (
@@ -214,7 +218,7 @@ def acquire_job(
                   AND fit_score >= ?
                   {site_clause}
                   {url_clauses}
-                ORDER BY COALESCE(apply_attempts, 0), fit_score DESC, url
+                ORDER BY RANDOM()
                 LIMIT 1
             """, params).fetchone()
 

@@ -1,6 +1,6 @@
 """Ashby public Job Posting API discovery."""
-from applypilot.discovery.ats_freshness import timestamp
 from applypilot.discovery.ats_common import fetch_json, normalized_job, plain_text, run_ats_crawl
+from applypilot.discovery.ats_freshness import timestamp
 
 
 def fetch_board(slug: str, meta: dict) -> list[dict]:

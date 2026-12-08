@@ -619,6 +619,7 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
 
     if check_boards:
         from importlib import import_module
+
         from applypilot.discovery.ats_common import check_boards as probe_boards
         for provider in ("greenhouse", "lever", "ashby"):
             try:

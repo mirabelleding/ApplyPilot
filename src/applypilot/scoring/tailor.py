@@ -480,8 +480,9 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
     results: list[dict] = []
     stats: dict[str, int] = {"approved": 0, "failed_validation": 0, "failed_judge": 0, "error": 0}
 
-    from applypilot.canonical import is_current_work_item
     from hashlib import sha256
+
+    from applypilot.canonical import is_current_work_item
 
     for job in jobs:
         if not is_current_work_item(conn, job["url"]):

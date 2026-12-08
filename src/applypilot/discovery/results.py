@@ -1,5 +1,5 @@
 """Uniform discovery result contract and Rich diagnostics."""
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 
 
 @dataclass(frozen=True)

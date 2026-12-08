@@ -30,9 +30,9 @@ from playwright.sync_api import sync_playwright
 
 from applypilot import config
 from applypilot.config import CONFIG_DIR
-from applypilot.database import get_connection, init_db, store_jobs, get_stats
-from applypilot.llm import get_client
+from applypilot.database import get_connection, get_stats, init_db, store_jobs
 from applypilot.discovery.ats_locations import remote_allowed
+from applypilot.llm import get_client
 
 log = logging.getLogger(__name__)
 

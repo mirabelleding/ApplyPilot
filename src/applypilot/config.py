@@ -135,6 +135,7 @@ def load_profile() -> dict:
 def load_search_config() -> dict:
     """Load search configuration from ~/.applypilot/searches.yaml."""
     import yaml
+
     from applypilot.config_validation import ConfigError, SearchConfig, validate_config
     path = SEARCH_CONFIG_PATH if SEARCH_CONFIG_PATH.exists() else CONFIG_DIR / "searches.example.yaml"
     if not path.exists():

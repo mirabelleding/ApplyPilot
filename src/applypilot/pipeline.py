@@ -21,8 +21,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from applypilot.config import load_env, ensure_dirs
-from applypilot.database import init_db, get_connection, get_stats
+from applypilot.config import ensure_dirs, load_env
+from applypilot.database import get_connection, get_stats, init_db
 
 log = logging.getLogger(__name__)
 console = Console()
@@ -62,6 +62,7 @@ _UPSTREAM: dict[str, str | None] = {
 def _run_discover(workers: int = 1, sources: list[str] | None = None) -> dict:
     """Execute selected discovery providers and report their real outcomes."""
     from importlib import import_module
+
     from applypilot.config import load_search_config
     from applypilot.config_validation import validate_sources
     from applypilot.discovery.results import DiscoveryResult, render_summary, summarize

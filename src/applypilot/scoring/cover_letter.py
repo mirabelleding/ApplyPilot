@@ -201,7 +201,7 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
     resume_text = load_resume_text()
     conn = get_connection()
 
-    from applypilot.canonical import refresh_canonical_jobs, is_current_work_item
+    from applypilot.canonical import is_current_work_item, refresh_canonical_jobs
     refresh_canonical_jobs(conn)
     # Fetch canonical jobs with tailored resumes but no cover letter yet
     jobs = conn.execute(

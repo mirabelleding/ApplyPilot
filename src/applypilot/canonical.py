@@ -1,8 +1,8 @@
 """Non-destructive vacancy identity migration and canonical work queue."""
 from __future__ import annotations
 
-from collections import defaultdict
 import re
+from collections import defaultdict
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from applypilot.job_identity import ats_identity

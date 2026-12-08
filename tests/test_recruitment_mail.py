@@ -7,7 +7,6 @@ import pytest
 
 from applypilot.integrations import recruitment_mail as mail
 
-
 AFFIRM = "https://job-boards.greenhouse.io/affirm/jobs/123"
 AFFIRM_OTHER = "https://boards.greenhouse.io/affirm/jobs/456"
 OTHER = "https://job-boards.greenhouse.io/other/jobs/123"

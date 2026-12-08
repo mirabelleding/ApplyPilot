@@ -229,7 +229,7 @@ def run_scoring(
     scoring = load_scoring_config()
     conn = get_connection()
 
-    from applypilot.canonical import refresh_canonical_jobs, is_current_work_item
+    from applypilot.canonical import is_current_work_item, refresh_canonical_jobs
     refresh_canonical_jobs(conn)
     if rescore:
         jobs = conn.execute(
