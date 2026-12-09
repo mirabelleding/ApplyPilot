@@ -386,6 +386,7 @@ def status(
     _bootstrap()
 
     from applypilot.database import get_stats
+    from applypilot.learning.memory import count_open_issues
 
     stats = get_stats(min_score=min_score)
 
@@ -440,6 +441,16 @@ def status(
         colour = status_colours.get(status)
         value = f"[{colour}]{count}[/{colour}]" if colour else str(count)
         summary.add_row(label, value)
+
+    open_issues = count_open_issues()
+    issue_count = "[dim]N/A[/dim]" if open_issues is None else str(open_issues)
+
+    if open_issues:
+        issue_count = f"[tan]{open_issues}[/tan]"
+
+    summary.add_section()
+    summary.add_row("Agent Learning", "", style="bold sky_blue2")
+    summary.add_row("Open issues", issue_count)
 
     console.print(summary)
 

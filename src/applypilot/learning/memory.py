@@ -360,6 +360,26 @@ def record_agent_reflection(output: str, outcome: str, *, dry_run: bool = False,
         logger.exception("Could not persist agent reflection; application outcome is unchanged")
 
 
+def count_open_issues() -> int | None:
+    """Count distinct unresolved issues in the shared database, not its Markdown view."""
+    path = Memory().database
+
+    if not path.exists():
+        return 0
+
+    try:
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+
+        try:
+            return connection.execute("SELECT COUNT(*) FROM issues WHERE resolved=0").fetchone()[0]
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        logger.warning("Could not count open agent issues", exc_info=True)
+
+        return None
+
+
 def read_open_issues() -> str:
     path = Memory().open_issues
 

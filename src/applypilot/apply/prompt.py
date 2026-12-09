@@ -269,6 +269,25 @@ On each application page containing new applicant fields:
    filling. If unavailable, unauthorized or unsuccessful, use conventional
    completion. Do not reactivate autofill on an already processed page
    unless new applicant fields require it. Do not conduct a content audit.
+   For every inspected page, even when no activation was attempted, emit
+   exactly one standalone agent message before manual completion, in the format
+   SIMPLIFY:<STATUS> - <brief observed evidence or reason>.
+   Use one of these statuses:
+   - SUCCESS: autofill actually ran, confirmed by visible completion
+     feedback or observed newly populated fields. Partial coverage is
+     still success; remaining required fields are completed manually.
+   - FAILED: attempted activation failed or an explicit autofill error
+     occurred.
+   - UNCONFIRMED: activation attempted but its effect cannot be verified.
+   - UNAVAILABLE: no supported autofill control was available after the
+     required inspection.
+   - SKIPPED: activation was not supported or authorized.
+   A successful browser click alone does not establish autofill success.
+   Use existing observations only; do not add browser calls, re-audit
+   fields, or include applicant data solely for this log. If intermediate
+   messages cannot be emitted, include the outcome lines before REFLECTION
+   in the final response. If no applicant form was reached, report
+   SIMPLIFY:NOT_REACHED - <reason> before REFLECTION instead.
 3. Complete ONLY outstanding mandatory fields, including conditional
    requirements, required records and prerequisites to progression.
    Leave empty optional fields untouched, including optional screening
