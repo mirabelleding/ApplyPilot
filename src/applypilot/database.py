@@ -10,7 +10,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from applypilot.config import DB_PATH, DEFAULTS, TAILOR_RESUME
+from applypilot.config import DB_PATH, TAILOR_RESUME
 
 # Thread-local connection storage — each thread gets its own connection
 # (required for SQLite thread safety with parallel workers)
@@ -240,7 +240,7 @@ def ensure_columns(conn: sqlite3.Connection | None = None) -> list[str]:
     return added
 
 
-def get_stats(conn: sqlite3.Connection | None = None) -> dict:
+def get_stats(conn: sqlite3.Connection | None = None, *, min_score: int = 7) -> dict:
     """Return job counts by pipeline stage.
 
     Provides a snapshot of how many jobs are at each stage, useful for
@@ -248,12 +248,14 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
 
     Args:
         conn: Database connection. Uses get_connection() if None.
+        min_score: Minimum fit score for ready-to-apply and pending-tailoring counts.
 
     Returns:
         Dictionary with keys:
             total, by_site, pending_detail, with_description,
             scored, unscored, tailored, untailored_eligible,
-            with_cover_letter, applied, score_distribution
+            with_cover_letter, applied, score_distribution, application_counts,
+            ready_to_apply
     """
     if conn is None:
         conn = get_connection()
@@ -324,8 +326,9 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
 
     stats["untailored_eligible"] = conn.execute(
         "SELECT COUNT(*) FROM jobs_work_queue "
-        "WHERE fit_score >= 7 AND full_description IS NOT NULL "
-        "AND tailored_resume_path IS NULL"
+        "WHERE fit_score >= ? AND full_description IS NOT NULL "
+        "AND tailored_resume_path IS NULL",
+        (min_score,),
     ).fetchone()[0]
 
     stats["tailor_exhausted"] = conn.execute(
@@ -353,34 +356,24 @@ def get_stats(conn: sqlite3.Connection | None = None) -> dict:
     application_counts = dict(conn.execute("""
         SELECT apply_status, COUNT(*)
         FROM jobs
-        WHERE applied_at IS NULL
+        WHERE apply_status IS NOT NULL
         GROUP BY apply_status
+        ORDER BY apply_status
     """).fetchall())
+    stats["application_counts"] = application_counts
 
-    stats["failed"] = application_counts.get("failed", 0)
-    stats["excluded"] = application_counts.get("excluded", 0)
-    stats["needs_review"] = application_counts.get("needs_review", 0)
-    stats["human_required"] = (
-        application_counts.get("human_required", 0)
-        + application_counts.get("manual", 0)
-    )
+    # Retain existing keys for callers of get_stats().
+    for status in ("failed", "excluded", "needs_review", "human_required", "manual"):
+        stats[status] = application_counts.get(status, 0)
 
-    stats["ready_to_apply"] = conn.execute(
-        """
+    stats["ready_to_apply"] = conn.execute("""
         SELECT COUNT(*)
         FROM jobs_work_queue
-        WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
-        AND applied_at IS NULL
-        AND (apply_status IS NULL OR apply_status IN ('failed', 'dry_run'))
-        AND COALESCE(apply_attempts, 0) < ?
-        AND fit_score >= ?
-        """,
-        (
-            TAILOR_RESUME,
-            DEFAULTS["max_apply_attempts"],
-            7,
-        ),
-    ).fetchone()[0]
+        WHERE apply_status IS NULL
+          AND applied_at IS NULL
+          AND fit_score >= ?
+          AND (NOT ? OR tailored_resume_path IS NOT NULL)
+    """, (min_score, TAILOR_RESUME)).fetchone()[0]
 
     return stats
 

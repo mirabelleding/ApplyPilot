@@ -365,13 +365,14 @@ def status(
     show_sources: bool = typer.Option(
         False, "--show-sources", help="Display job counts by discovery source."
     ),
+    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for readiness counts."),
 ) -> None:
     """Show pipeline statistics from the database."""
     _bootstrap()
 
     from applypilot.database import get_stats
 
-    stats = get_stats()
+    stats = get_stats(min_score=min_score)
 
     console.print("\n[bold]ApplyPilot Pipeline Status[/bold]\n")
 
@@ -402,20 +403,28 @@ def status(
         summary.add_section()
         summary.add_row("Tailoring", "", style="bold sky_blue2")
         summary.add_row("Tailored resumes", str(stats["tailored"]))
-        summary.add_row("Pending tailoring (7+)", str(stats["untailored_eligible"]))
+        summary.add_row(f"Pending tailoring ({min_score}+)", str(stats["untailored_eligible"]))
         summary.add_row("Cover letters", str(stats["with_cover_letter"]))
 
     summary.add_section()
     summary.add_row("Applications", "", style="bold sky_blue2")
     summary.add_row(
-        "Ready to apply" if config.TAILOR_RESUME else "Ready to apply (7+)",
+        f"Ready to apply ({min_score}+)",
         f"[tan]{stats['ready_to_apply']}[/tan]",
     )
-    summary.add_row("Applied", f"[sea_green3]{stats['applied']}[/sea_green3]")
-    summary.add_row("Failed", f"[indian_red]{stats['failed']}[/indian_red]")
-    summary.add_row("Excluded", str(stats["excluded"]))
-    summary.add_row("Needs review", f"[plum2]{stats['needs_review']}[/plum2]")
-    summary.add_row("Human required", f"[tan]{stats['human_required']}[/tan]")
+
+    status_colours = {
+        "applied": "sea_green3",
+        "failed": "indian_red",
+        "needs_review": "plum2",
+        "human_required": "tan",
+    }
+
+    for status, count in stats["application_counts"].items():
+        label = status.replace("_", " ").capitalize()
+        colour = status_colours.get(status)
+        value = f"[{colour}]{count}[/{colour}]" if colour else str(count)
+        summary.add_row(label, value)
 
     console.print(summary)
 
