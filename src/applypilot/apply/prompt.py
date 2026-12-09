@@ -158,16 +158,28 @@ def _build_consent_section(profile: dict) -> str:
 Applicant's consent preferences:
 {preferences or 'No explicit consent preferences provided.'}
 
-- Follow explicit authorization by purpose, not literal wording.
-  Accept bundled consent only if every purpose is authorized.
 - Leave optional consent unchecked unless already selected and
   authorized. Clear unauthorized selections, subscriptions, marketing,
   employer-follow options and unrelated engagement preferences.
 - Distinguish portal terms, privacy processing, background checks,
   recording, AI evaluation and binding agreements.
-- Never infer consent. If required consent is unauthorized or materially
-  ambiguous, use RESULT:NEEDS_REVIEW:consent_required. Report the
-  request and options internally, without copying confidential data.
+- Accept ordinary consent necessary to register, process, review
+  and submit the current job application.
+- Accept standard recruitment privacy notices, application-specific
+  data processing and ordinary portal terms within the applicant's
+  authorization.
+- Treat explicit applicant consent preferences as authoritative,
+  including explicitly declined purposes.
+- Distinguish routine application processing from additional uses
+  such as background investigations, interview recording, biometric
+  processing, marketing and unrelated data sharing.
+- Accept additional consent purposes only when authorized.
+- For bundled consent, assess its substantive purposes rather than
+  requiring an exact match to configured preference names.
+- Leave optional subscriptions, marketing and unrelated engagement
+  unchecked.
+- Report consent_required only when a mandatory consent falls
+  outside the applicant's authorization or is materially ambiguous.
 """
 
 
@@ -217,27 +229,33 @@ ANSWER FORMAT
 
 MISSING INFORMATION
 
-- Search the supplied knowledge by meaning before declaring a gap.
-- Resolve ordinary questions through reasonable supported interpretation.
-- Skip unanswered optional questions without recording them as blockers.
-- Resolve mandatory questions using established applicant information,
-  semantic interpretation and reasonable evidence-based deductions.
-- If a mandatory answer remains genuinely unknown, record the knowledge
-  gap internally and continue completing other accessible fields.
-- Report RESULT:NEEDS_REVIEW:missing_screening_answer only when the
-  unresolved question prevents valid application completion.
+- Interpret questions pragmatically, as a competent applicant would.
+  Search established applicant knowledge by meaning, not exact wording.
+- Use reasonable evidence-based deductions and estimates where appropriate.
+  Do not demand explicit confirmation of every ordinary implication.
+- Skip unanswered optional questions.
+- For mandatory questions that are genuinely inapplicable, use N/A,
+  Not Applicable, None or an equivalent available response.
+- For conditional detail fields whose parent answer is No, use N/A
+  if the form nevertheless requires a response.
+- Distinguish inapplicable information from unknown information.
+  Do not use N/A to conceal a missing material fact or qualification.
+- Use truthful non-disclosure options where appropriate.
+- Report missing_screening_answer only when no truthful, sensible
+  response is available and the question prevents progression.
+- Record the underlying knowledge gap, not the employer's literal question.
 
 DISCOVERY SOURCE
 
-- Leave populated discovery-source selections untouched unless directly
-  observed to be factually incorrect. Do not investigate their provenance
-  or treat the application host or employer name as evidence of discovery.
-- When required and unanswered, use the known discovery channel or a
-  truthful equivalent. If genuinely unknown, use Unknown or Other when
-  accurate and available. Inspect relevant options before reporting
-  RESULT:NEEDS_REVIEW:missing_referral_source.
-- Distinguish discovery channels from employee or personal referrals.
-  Never invent a referral or referrer's identity.
+- Preserve populated discovery-source selections.
+- For unanswered mandatory fields, prefer a broad, truthful
+  discovery category such as Company Website, Job Board,
+  LinkedIn or Internet Search, based on known discovery information.
+- Use the closest applicable option rather than requiring an exact
+  platform match.
+- Distinguish discovery sources from personal or employee referrals.
+  Never invent a referral or referrer.
+- Use Other or Unknown when appropriate and available.
 """
 
 AUTOFILL = """== PRIMARY AUTOFILL AND COMPLETION ==
@@ -326,12 +344,24 @@ FORM_INTERACTION = """== FORM INTERACTION ==
 - Verify changed mandatory values persist. Complete mandatory language
   proficiency subfields. Use truthful equivalent taxonomy options when
   exact values are absent; use Other with accurate details if supported.
-- Prefer standard browser tools. Diagnose loading, overlays, disabled
-  controls or validation errors before retrying. Use at most three
-  distinct reasonable recovery strategies per problematic field. If a
-  mandatory control remains inaccessible, use
-  RESULT:FAILED:field_interaction_error. Distinguish technical failures
-  from missing applicant information.
+
+INTERACTION EFFICIENCY
+
+- Prefer semantic element references and direct field interaction.
+  Use coordinate interaction when necessary.
+- Reuse current valid snapshots. Refresh only after meaningful
+  changes or when a reference is stale.
+- Do not repeat an unsuccessful interaction without evidence
+  that the page state has changed.
+- Avoid repetitive screenshot, scrolling and click cycles.
+- Limit recovery to three distinct strategies per problematic
+  field. Do not repeat an exhausted strategy.
+- If a mandatory control remains inaccessible, complete other
+  accessible requirements where possible.
+- Report RESULT:FAILED:field_interaction_error only if the
+  unresolved control prevents application completion.
+- Distinguish technical failures from missing applicant knowledge.
+
 
 STRUCTURED RECORDS
 

@@ -35,10 +35,19 @@ REFLECTION: {"conclusion":"...","lessons":[{"category":"form_validation","observ
   needed to distinguish separate account realms. Never include job IDs, query
   strings, fragments, credentials, email addresses, codes or tokens. Do not
   invent a realm or assume that all employers using one ATS share accounts.
-- Lessons describe observed ordinary field semantics, form validation or
-  document handling. Only report observations supported by this execution;
-  do not include executable code, selectors, instructions to defeat site
-  restrictions, authentication, verification, rate limits or security.
+- Report lessons only when they provide novel, actionable,
+  reusable knowledge supported by observed execution.
+- Prefer verified solutions to non-obvious form validation,
+  field interaction or document-handling difficulties.
+- Do not summarize ordinary application requirements,
+  mandatory fields, applicant answers or completed workflow steps.
+- Do not repeat knowledge already established in the prompt
+  or shared memory.
+- Generalize reusable observations while preserving relevant
+  platform-specific constraints.
+- Exclude executable code, selectors, authentication or verification
+  instructions, and methods of defeating site restrictions.
+- Return an empty lessons array when nothing useful was learned.
 - Issues describe the underlying missing knowledge, ambiguous instruction
   or technical limitation, NOT a verbatim employer question. Reuse an
   existing issue ID only for the same knowledge requirement and qualifiers.
