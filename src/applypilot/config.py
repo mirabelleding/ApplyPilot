@@ -41,6 +41,13 @@ if _tailor_resume not in {"true", "false"}:
 
 TAILOR_RESUME = _tailor_resume == "true"
 
+_simplify_enabled = os.getenv("APPLYPILOT_SIMPLIFY_ENABLED", "false").strip().lower()
+
+if _simplify_enabled not in {"true", "false"}:
+    raise ValueError("APPLYPILOT_SIMPLIFY_ENABLED must be true or false")
+
+SIMPLIFY_ENABLED = _simplify_enabled == "true"
+
 # Generated output
 TAILORED_DIR = APP_DIR / "tailored_resumes"
 COVER_LETTER_DIR = APP_DIR / "cover_letters"

@@ -88,3 +88,23 @@ def test_grouped_quit_does_not_commit(monkeypatch):
     resolve_interactively(memory, ask=ask)
     assert len(calls) == 1
     assert memory.committed is None
+
+
+def test_related_issue_count_is_shown_only_for_grouped_questions(monkeypatch, capsys):
+    memory = FakeMemory()
+    monkeypatch.setattr(config, "load_profile", lambda: {"screening_answers": {}})
+    monkeypatch.setattr(typer, "prompt", lambda *a, **k: "/skip")
+    styles = []
+    secho = typer.secho
+
+    def styled_output(message, **kwargs):
+        styles.append((message, kwargs))
+        secho(message, **kwargs)
+
+    monkeypatch.setattr(typer, "secho", styled_output)
+    resolve_interactively(memory, ask=lambda _: json.dumps({"groups": GROUPS}))
+    output = capsys.readouterr().out
+    assert output.count("2 issues related") == 1
+    assert "1 issues related" not in output
+    assert styles == [("2 issues related", {"italic": True, "dim": True})]
+    assert memory.committed is None

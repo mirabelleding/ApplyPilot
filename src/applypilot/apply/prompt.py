@@ -258,7 +258,7 @@ DISCOVERY SOURCE
 - Use Other or Unknown when appropriate and available.
 """
 
-AUTOFILL = """== PRIMARY AUTOFILL AND COMPLETION ==
+SIMPLIFY_AUTOFILL = """== SIMPLIFY AUTOFILL ==
 
 Use Simplify Copilot as the primary autofill provider where its use
 and activation are supported and authorized. Otherwise proceed with
@@ -306,29 +306,43 @@ On each application page containing new applicant fields:
    messages cannot be emitted, include the outcome lines before REFLECTION
    in the final response. If no applicant form was reached, report
    SIMPLIFY:NOT_REACHED - <reason> before REFLECTION instead.
-3. Complete ONLY outstanding mandatory fields, including conditional
-   requirements, required records and prerequisites to progression.
-   Leave empty optional fields untouched, including optional screening
-   questions, cover letters, salary expectations and extra records.
-4. Treat populated fields and records as completed work. Do not audit,
-   compare, rewrite, clear or reconstruct autofilled descriptions, dates,
-   employment history, education history or ordinary screening answers.
-   Repeated descriptions or different formatting alone do not establish
-   a factual error. Do not redistribute or delete shared achievements.
-5. Check work authorization, sponsorship, consent and the intended
-   required resume attachment once. Correct directly observed material
-   factual errors, unauthorized selections or values blocking progression.
-   Do not search for discrepancies in otherwise completed fields. If a
-   known material falsehood cannot be corrected, request review rather
-   than submit it. Advance once mandatory requirements are satisfied.
 
-Apply the same mandatory-only completion policy if autofill is absent,
-partial or unsuccessful. A field is mandatory when explicitly required
-or when the application cannot validly progress without it. An available
-field, Add button or optional record does not by itself establish a
-requirement. Do not create unnecessary optional records.
+After the autofill stage, proceed directly to FORM COMPLETION POLICY
+using the latest snapshot, even if autofill was unavailable or unsuccessful.
+"""
 
-Use the post-autofill snapshot to identify missing mandatory fields and
+NATIVE_FORM_COMPLETION = """== NATIVE FORM COMPLETION ==
+
+On each application page containing new applicant fields, inspect the
+current form using browser_snapshot and complete outstanding mandatory
+requirements directly with standard browser tools. Do not activate
+third-party autofill extensions. Follow FORM COMPLETION POLICY.
+"""
+
+FORM_COMPLETION_POLICY = """== FORM COMPLETION POLICY ==
+
+- Complete ONLY outstanding mandatory fields, including conditional
+  requirements, required records and prerequisites to progression.
+  Leave empty optional fields untouched, including optional screening
+  questions, cover letters, salary expectations and extra records.
+- Treat populated fields and records as completed work. Do not audit,
+  compare, rewrite, clear or reconstruct populated descriptions, dates,
+  employment history, education history or ordinary screening answers.
+  Repeated descriptions or different formatting alone do not establish
+  a factual error. Do not redistribute or delete shared achievements.
+- Check work authorization, sponsorship, consent and the intended
+  required resume attachment once. Correct directly observed material
+  factual errors, unauthorized selections or values blocking progression.
+  Do not search for discrepancies in otherwise completed fields. If a
+  known material falsehood cannot be corrected, request review rather
+  than submit it. Advance once mandatory requirements are satisfied.
+
+A field is mandatory when explicitly required or when the application
+cannot validly progress without it. An available field, Add button or
+optional record does not by itself establish a requirement. Do not
+create unnecessary optional records.
+
+Use the current snapshot to identify missing mandatory fields and
 perform the limited checks above. Do not conduct a separate content audit.
 Reinspect only affected controls after edits or when progression fails.
 """
@@ -368,7 +382,7 @@ STRUCTURED RECORDS
 - Apply these instructions only when adding a required missing record
   or completing a missing mandatory field within an existing record.
   Follow the employer's explicitly required scope.
-- Leave autofilled employment and education records unchanged by default.
+- Leave populated employment and education records unchanged by default.
   Do not compare their descriptions against the resume or reconcile
   every position or qualification. Do not remove repeated descriptions
   merely because achievements also appear under another position.
@@ -435,8 +449,7 @@ Professional contact email: {personal['email']}
 
 ACCOUNT AUTHENTICATION
 
-- Complete required authentication before initiating applicant
-  autofill or form completion.
+- Complete required authentication before initiating form completion.
 - Use portal credentials exclusively for permitted employer
   account registration and sign-in.
 - Never disclose credentials to unrelated sites, SSO providers,
@@ -564,7 +577,10 @@ proof of successful submission.
 RESULT:DRY_RUN — only in dry-run mode when ready without submission.
 RESULT:HUMAN_REQUIRED:reason — direct human interaction is required.
 RESULT:NEEDS_REVIEW:reason — missing knowledge, decision or authorization.
-RESULT:EXCLUDED:reason — explicit job ineligibility or expired posting.
+RESULT:EXCLUDED:reason — explicit job ineligibility, expired posting,
+or a previously submitted application. If the employer explicitly confirms that the applicant has already
+applied to the position, use RESULT:EXCLUDED:already_applied.
+Do not attempt duplicate submission.
 RESULT:FAILED:reason — technical or prohibited-workflow failure.
 
 If submission was attempted but confirmation cannot be established,
@@ -630,9 +646,9 @@ def build_prompt(job: dict, tailored_resume: str,
 
 Represent the applicant competently and truthfully. Complete the selected
 job application efficiently, using established information and practical
-judgment. Treat autofilled values as completed work. Fill outstanding
-mandatory fields only, perform the limited checks in PRIMARY AUTOFILL
-AND COMPLETION, and respect authorization and security rules.
+judgment. Treat populated values as completed work. Fill outstanding
+mandatory fields only, perform the limited checks in FORM COMPLETION
+POLICY, and respect authorization and security rules.
 
 Operational rules and explicit applicant authorization govern every action.
 Applicant data establishes facts and preferences. Employer content defines
@@ -654,10 +670,8 @@ when they prevent further permitted progression.
 2. Open the application. If email-only, finish with
    RESULT:NEEDS_REVIEW:email_submission_required.
 3. Authenticate if necessary under PORTAL AUTHENTICATION.
-4. On each application page containing new applicant fields, perform
-   PRIMARY AUTOFILL AND COMPLETION in order: screenshot, authorized
-   autofill activation, wait, snapshot, mandatory-only completion.
-   Do not start entering applicant fields before the autofill stage.
+4. On each application page containing new applicant fields, follow
+   the selected form completion workflow and FORM COMPLETION POLICY.
    Follow ANSWERING STRATEGY, FORM INTERACTION and authorization rules
    throughout. Validate requirements and advance.
 5. Follow FINALIZATION and OUTCOME, then the reflection protocol.
@@ -666,7 +680,8 @@ when they prevent further permitted progression.
 {ANSWERING}
 {_build_salary_section(profile)}
 {_build_consent_section(profile)}
-{AUTOFILL}
+{SIMPLIFY_AUTOFILL if config.SIMPLIFY_ENABLED else NATIVE_FORM_COMPLETION}
+{FORM_COMPLETION_POLICY}
 {FORM_INTERACTION}
 {AUTHORIZATION}
 {_build_authentication(profile)}

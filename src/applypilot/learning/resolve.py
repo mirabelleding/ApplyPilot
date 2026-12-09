@@ -127,7 +127,19 @@ A group answer may address multiple original issues. Evaluate each issue indepen
 its detail and the group question; do not close all group members merely because one was answered.
 If additional detail is needed, ask a focused follow-up and leave that ID unresolved.
 Use headings and concise factual bullet points. The user will review all changes before saving.
-DATA:\n""" + json.dumps({"knowledge": knowledge, "screening_answers": screening,
+DATA:\n
+- Treat direct and unambiguous human answers as sufficient.
+- Interpret concise responses such as Yes, No, None and N/A
+  in the context of the corresponding question.
+- Do not request reconfirmation of information already provided.
+- Ask follow-up questions only when materially necessary to
+  resolve a genuine ambiguity or contradiction.
+- Never repeat an answered question.
+- Do not request application-specific information that cannot
+  be generalized into persistent applicant knowledge.
+- Prefer retaining partially established knowledge over
+  requesting exhaustive clarification.
+""" + json.dumps({"knowledge": knowledge, "screening_answers": screening,
                           "answers": answers}, ensure_ascii=False)
     raw = ask(prompt).strip()
 
@@ -194,7 +206,7 @@ def resolve_interactively(memory: Memory | None = None, *,
             typer.echo(_visible(group["question"]))
 
             if len(group["issue_ids"]) > 1:
-                typer.echo(f"Covers {len(group['issue_ids'])} related issues.")
+                typer.secho(f"{len(group['issue_ids'])} issues related", italic=True, dim=True)
 
             answer = typer.prompt("Answer", default=answers.get(index, ""), show_default=False).strip()
 

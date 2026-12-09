@@ -1010,11 +1010,11 @@ def classify_result(result: str) -> tuple[str, str]:
     if status == "human_required" or reason in HUMAN_REASONS:
         return "human_required", reason
 
-    if status in {"needs_review", "excluded"}:
-        return status, reason
-
     if reason in EXCLUSION_REASONS:
         return "excluded", reason
+
+    if status in {"needs_review", "excluded"}:
+        return status, reason
 
     if reason in REVIEW_REASONS or reason.startswith(REVIEW_PREFIXES):
         return "needs_review", reason

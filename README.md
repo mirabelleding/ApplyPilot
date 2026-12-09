@@ -13,12 +13,17 @@
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/S6S01UL5IO)
 
 
-
-
 https://github.com/user-attachments/assets/7ee3417f-43d4-4245-9952-35df1e77f2df
 
 
----
+## About This Fork
+
+Built upon the original ApplyPilot with an emphasis on application
+success, execution efficiency, adaptability, and user experience.
+
+Developed around the idea that autonomous systems should evolve through
+experience, reduce repetitive intervention, and accommodate individual
+preferences without introducing unnecessary complexity.
 
 ## What It Does
 
@@ -139,6 +144,7 @@ APPLYPILOT_TAILOR_RESUME=false
 | `LLM_MODEL` | Model used for LLM-powered pipeline stages |
 | `APPLYPILOT_AGENT` | Browser automation backend: `claude` or `codex` |
 | `APPLYPILOT_TAILOR_RESUME` | Use tailored résumés (`true`) or the original résumé (`false`). Defaults to `true`. |
+| `APPLYPILOT_SIMPLIFY_ENABLED` | Enable Simplify Copilot autofill integration. Defaults to `false`. |
 
 *When tailoring is disabled, the original résumé is used for applications.*
 
@@ -254,7 +260,20 @@ Without `--limit`, application attempts are unlimited. Batch execution terminate
 
 Terminal logging is hidden by default. Detailed execution logs remain available under `~/.applypilot/logs/`.
 
-#### Application Outcomes
+### Agent Learning
+
+```bash
+applypilot --agent-open-issues          # Display outstanding issues
+applypilot --agent-resolve              # Interactive knowledge resolution
+applypilot --agent-curate               # Consolidate and curate learned memory
+```
+
+The pipeline status includes the number of unresolved agent issues.
+
+Learning data is shared across workers and retained between execution
+sessions.
+
+### Application Outcomes
 
 Applications are classified into distinct outcomes rather than a binary success/failure result.
 
@@ -298,6 +317,60 @@ applypilot dashboard                    # Open HTML dashboard
 ```
 
 The pipeline overview adapts to the résumé tailoring configuration. Tailoring and cover letter statistics are omitted when tailoring is disabled.
+
+## Persistent Learning
+
+Application agents share persistent operational memory and applicant
+knowledge across workers and execution sessions.
+
+### Knowledge Architecture
+
+Learning data is stored under `~/.applypilot/learning/`.
+
+| File | Description |
+|---|---|
+| `KNOWLEDGE.md` | Human-confirmed applicant knowledge supplementing `profile.json` |
+| `MEMORY.md` | Learned operational lessons and registered recruitment accounts |
+| `OPEN_ISSUES.md` | Unresolved knowledge gaps, instruction ambiguities, and technical limitations |
+| `memory.db` | Persistent SQLite storage for reflections, lessons, accounts, and issues |
+
+### Agent Reflection
+
+Each application agent is instructed to produce a structured reflection
+containing its execution conclusion, reusable lessons, unresolved issues,
+and recruitment account observations.
+
+Registered accounts are scoped to the authentication realm and configured
+portal identity. Account observations are retained independently of
+application outcomes, without duplicating credentials.
+
+Learned operational knowledge remains advisory; human-confirmed knowledge
+supplements the applicant profile, with structured profile values taking
+precedence.
+
+### Interactive Knowledge Resolution
+
+```bash
+applypilot --agent-open-issues
+applypilot --agent-resolve
+```
+
+Related applicant knowledge gaps are consolidated into generalized questions.
+Responses are provided interactively in natural language.
+
+The configured agent consolidates responses with existing knowledge and
+presents proposed changes for approval. Upon approval, `KNOWLEDGE.md`
+is updated and addressed issues are marked as resolved.
+
+| Input | Behaviour |
+|---|---|
+| `/skip` | Skip the current question |
+| `/back` | Return to the previous question |
+| `/done` | Review proposed changes |
+| `/quit` | Exit without saving |
+
+*`MEMORY.md` and `OPEN_ISSUES.md` are generated views of the underlying
+SQLite database.*
 
 ## Gmail Integration (Optional)
 
@@ -388,6 +461,32 @@ no timed intervention window is required.
 - Use a dedicated mailbox rather than your personal email account.
 - Never commit OAuth credentials or tokens to version control.
 - Verification requiring direct human participation remains manual.
+
+
+## Simplify Copilot Integration (Optional)
+
+ApplyPilot supports [Simplify Copilot](https://simplify.jobs/copilot) as an
+optional autofill provider for supported application forms.
+
+When enabled, Simplify Copilot performs initial form completion, while
+the application agent addresses outstanding mandatory fields, validation
+requirements, and application-specific questions.
+
+### Configuration
+
+Install and configure the Simplify Copilot extension in the Chrome
+profile used by ApplyPilot.
+
+Enable the integration in `.env`:
+
+```dotenv
+APPLYPILOT_SIMPLIFY_ENABLED=true
+```
+
+When disabled, ApplyPilot uses native agent-driven form completion
+without requiring an external autofill extension.
+
+*Defaults to `false`.*
 
 ---
 
