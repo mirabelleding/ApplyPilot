@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from applypilot import config
+from applypilot.learning.accounts import SCHEMA as ACCOUNTS_SCHEMA, known_accounts, record_accounts
 from applypilot.learning.reflection import clean_text, normalize, parse_reflection
 
 logger = logging.getLogger(__name__)
@@ -20,11 +21,7 @@ _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS reflections (
         id INTEGER PRIMARY KEY, outcome TEXT NOT NULL, payload TEXT NOT NULL,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""",
-    """CREATE TABLE IF NOT EXISTS mappings (
-        variant_key TEXT NOT NULL, variant TEXT NOT NULL, source_key TEXT NOT NULL,
-        occurrences INTEGER NOT NULL DEFAULT 1,
-        last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (variant_key, source_key))""",
+    ACCOUNTS_SCHEMA,
     """CREATE TABLE IF NOT EXISTS lessons (
         category TEXT NOT NULL, observation_key TEXT NOT NULL, observation TEXT NOT NULL,
         occurrences INTEGER NOT NULL DEFAULT 1,
@@ -38,17 +35,6 @@ _SCHEMA = (
     """CREATE TABLE IF NOT EXISTS legacy_questions (
         payload TEXT PRIMARY KEY)""",
 )
-
-
-def _screening_keys(profile: dict) -> set[str]:
-    answers = profile.get("screening_answers", {})
-
-    if not isinstance(answers, dict):
-        return set()
-
-    return {key for key, answer in answers.items()
-            if isinstance(key, str) and answer is not None
-            and (not isinstance(answer, str) or answer.strip())}
 
 
 def _markdown(value: str) -> str:
@@ -76,7 +62,7 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 class Memory:
-    """All workers share one database; Markdown files are derived views."""
+    """Shared database, generated views and human-confirmed applicant knowledge."""
 
     def __init__(self, app_dir: Path | None = None):
         self.app_dir = Path(app_dir) if app_dir is not None else config.APP_DIR
@@ -84,6 +70,7 @@ class Memory:
         self.database = self.root / "memory.db"
         self.open_issues = self.root / "OPEN_ISSUES.md"
         self.memory = self.root / "MEMORY.md"
+        self.knowledge = self.root / "KNOWLEDGE.md"
 
     @contextmanager
     def _transaction(self):
@@ -169,28 +156,68 @@ class Memory:
                ORDER BY category, occurrences DESC, id"""
         )]
 
-    def _knowledge(self, connection: sqlite3.Connection, profile: dict) -> dict:
-        keys = _screening_keys(profile)
-        mappings = [dict(row) for row in connection.execute(
-            """SELECT variant, source_key, occurrences FROM mappings
-               WHERE variant_key IN (SELECT variant_key FROM mappings
-                                    GROUP BY variant_key HAVING COUNT(*)=1)
-               ORDER BY occurrences DESC, last_seen DESC, variant_key"""
-        ) if row["source_key"] in keys][:50]
+    def read_knowledge(self) -> str:
+        try:
+            return self.knowledge.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return "# Applicant Knowledge\n"
+
+    def resolution_snapshot(self, profile: dict) -> tuple[str, list[dict]]:
+        with self._transaction() as connection:
+            self._read_checked(connection)
+            legacy = self._migrate_legacy(connection)
+            self._render(connection, profile)
+            knowledge = self.read_knowledge()
+            issues = [item for item in self._issues(connection)
+                      if item["category"] == "applicant_knowledge" and item["id"] != "legacy-screening-questions"]
+
+        self._remove_migrated(legacy)
+
+        return knowledge, issues
+
+    def commit_resolution(self, profile: dict, original: str, updated: str,
+                          snapshot: list[dict], resolved: list[str]) -> int:
+        """Save approved facts first, then close only unchanged applicant issues."""
+        expected = {item["id"]: item for item in snapshot if item["category"] == "applicant_knowledge"}
+
+        if not set(resolved) <= expected.keys() or "legacy-screening-questions" in resolved:
+            raise ValueError("Invalid issue closure")
+
+        with self._transaction() as connection:
+            if self.read_knowledge() != original:
+                raise ValueError("Knowledge changed during review; retry")
+
+            self._read_checked(connection)
+            current = {item["id"]: item for item in self._issues(connection)}
+            eligible = [identity for identity in resolved if current.get(identity) == expected[identity]]
+            _atomic_write(self.knowledge, updated)
+            connection.executemany("UPDATE issues SET resolved=1 WHERE id=?", ((i,) for i in eligible))
+            self._render(connection, profile)
+
+        return len(eligible)
+
+    def _knowledge(self, connection: sqlite3.Connection, profile: dict, job: dict | None = None) -> dict:
         lessons = [dict(row) for row in connection.execute(
             """SELECT category, observation, occurrences FROM lessons
                ORDER BY occurrences DESC, last_seen DESC, observation_key LIMIT 20"""
         )]
 
-        return {"mappings": mappings, "lessons": lessons}
+        return {"lessons": lessons, "accounts": known_accounts(connection, profile, job)}
 
     def _render(self, connection: sqlite3.Connection, profile: dict) -> None:
         issues = self._issues(connection)
         knowledge = self._knowledge(connection, profile)
-        lines = ["# Agent Memory", "", "Advisory observations; verify against current authoritative information."]
+        lines = ["# Agent Memory", "", "Advisory observations; verify against current authoritative information.",
+                 "", "## Registered Accounts", ""]
 
-        for mapping in knowledge["mappings"]:
-            lines.append(f"- {_markdown(mapping['variant'])} → {_markdown(mapping['source_key'])}")
+        if not knowledge["accounts"]:
+            lines.append("No accounts recorded for the configured portal identity.")
+
+        for account in knowledge["accounts"]:
+            lines.append(f"- {_markdown(account['employer'] or 'Unknown employer')} — "
+                         f"{_markdown(account['portal_id'])} — {account['status']}")
+
+        lines.extend(("", "## Lessons", ""))
 
         for lesson in knowledge["lessons"]:
             lines.append(f"- {_markdown(lesson['category'])}: {_markdown(lesson['observation'])}")
@@ -202,7 +229,8 @@ class Memory:
 
             return
 
-        lines = ["# Open Issues", "", "Resolve offline in the profile, instructions or code. "
+        lines = ["# Open Issues", "", "Run `applypilot --agent-resolve` for applicant knowledge; "
+                 "resolve other issues offline in the instructions or code. "
                  "Check an item to acknowledge resolution; unresolved issues can reopen. "
                  "Deleting this file alone does not resolve issues."]
         categories = {"applicant_knowledge": "Applicant knowledge", "instructions": "Instructions",
@@ -224,7 +252,7 @@ class Memory:
 
     @staticmethod
     def _bounded(data: dict) -> dict:
-        budgets = {"mappings": 4000, "lessons": 2000, "open_issues": 2500,
+        budgets = {"accounts": 10000, "lessons": 2000, "open_issues": 2500,
                    "legacy_question_evidence": 1200}
         result = {}
 
@@ -245,13 +273,13 @@ class Memory:
 
         return result
 
-    def context(self, profile: dict) -> str:
+    def context(self, profile: dict, job: dict | None = None) -> str:
         """Refresh derived views and return bounded, backend-independent context."""
         with self._transaction() as connection:
             self._read_checked(connection)
             legacy = self._migrate_legacy(connection)
             self._render(connection, profile)
-            data = self._knowledge(connection, profile)
+            data = self._knowledge(connection, profile, job)
             data["open_issues"] = self._issues(connection)[:30]
 
             if any(item["id"] == "legacy-screening-questions" for item in data["open_issues"]):
@@ -274,7 +302,6 @@ class Memory:
                                          "title": "Unidentified screening knowledge gap",
                                          "detail": "An attempt reported missing information without explaining the underlying gap."})
 
-        keys = _screening_keys(profile)
         success = ((outcome == "applied" and not dry_run and
                     bool(re.search(r"^EVIDENCE:[ \t]*\S", output, re.MULTILINE))) or
                    (outcome == "dry_run" and dry_run))
@@ -285,20 +312,10 @@ class Memory:
             connection.execute("INSERT INTO reflections (outcome, payload) VALUES (?, ?)",
                                (outcome, json.dumps(reflection, ensure_ascii=False)))
 
-            # An observed outcome is not proof of truth; all retained knowledge
-            # remains advisory, and references current authoritative answers only.
+            # Registration and authentication are independent of application outcome.
+            record_accounts(connection, profile, reflection["accounts"])
+
             if success:
-                for variant, source in {(m["variant"], m["source_key"]) for m in reflection["mappings"]}:
-                    if source not in keys or normalize(variant) == normalize(source):
-                        continue
-
-                    connection.execute(
-                        """INSERT INTO mappings (variant_key, variant, source_key) VALUES (?, ?, ?)
-                           ON CONFLICT(variant_key, source_key) DO UPDATE SET
-                           occurrences=mappings.occurrences+1, last_seen=CURRENT_TIMESTAMP""",
-                        (normalize(variant), variant, source),
-                    )
-
                 for category, observation in {(l["category"], l["observation"]) for l in reflection["lessons"]}:
                     connection.execute(
                         """INSERT INTO lessons (category, observation_key, observation) VALUES (?, ?, ?)
@@ -317,32 +334,28 @@ class Memory:
                     (item["id"], item["category"], item["title"], item["detail"]),
                 )
 
-            if success:
-                for item in reflection["resolved"]:
-                    if (item["id"] not in reported and item["source_key"] in keys
-                        and item["id"] != "legacy-screening-questions"):
-                        connection.execute(
-                            "UPDATE issues SET resolved=1 WHERE id=? AND category='applicant_knowledge'",
-                            (item["id"],),
-                        )
-
             self._render(connection, profile)
 
         self._remove_migrated(legacy)
 
 
-def load_agent_context(profile: dict) -> str:
+def load_agent_context(profile: dict, job: dict | None = None) -> str:
     try:
-        return Memory().context(profile)
+        return Memory().context(profile, job)
     except (OSError, sqlite3.Error, ValueError):
         logger.exception("Could not load agent memory")
 
         return "{}"
 
 
-def record_agent_reflection(output: str, outcome: str, *, dry_run: bool = False) -> None:
+def load_applicant_knowledge() -> str:
+    return Memory().read_knowledge()
+
+
+def record_agent_reflection(output: str, outcome: str, *, dry_run: bool = False,
+                            profile: dict | None = None) -> None:
     try:
-        Memory().record(output, outcome, config.load_profile(), dry_run=dry_run)
+        Memory().record(output, outcome, profile if profile is not None else config.load_profile(), dry_run=dry_run)
     except Exception:
         logger.exception("Could not persist agent reflection; application outcome is unchanged")
 

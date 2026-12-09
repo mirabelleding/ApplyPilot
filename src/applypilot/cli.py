@@ -63,6 +63,15 @@ def _open_issues_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _resolve_callback(value: bool) -> None:
+    if value:
+        from applypilot.learning.resolve import resolve_interactively
+
+        config.load_env()
+        resolve_interactively()
+        raise typer.Exit()
+
+
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
@@ -79,6 +88,12 @@ def main(
         False, "--agent-open-issues",
         help="Print the agents' open issues and exit.",
         callback=_open_issues_callback,
+        is_eager=True,
+    ),
+    agent_resolve: bool = typer.Option(
+        False, "--agent-resolve",
+        help="Interactively resolve outstanding applicant knowledge issues.",
+        callback=_resolve_callback,
         is_eager=True,
     ),
 ) -> None:

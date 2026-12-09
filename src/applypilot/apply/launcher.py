@@ -568,6 +568,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         resume_text = txt_path.read_text(encoding="utf-8")
 
     worker_dir = reset_worker_dir(worker_id)
+    profile = config.load_profile()
 
     agent_prompt = prompt_mod.build_prompt(
         job=job,
@@ -575,6 +576,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         worker_dir=worker_dir,
         save_page=save_page,
         dry_run=dry_run,
+        profile=profile,
     )
 
     backend = get_agent_backend(agent, model=model)
@@ -874,7 +876,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             )
 
             result = f"{status}:{reason}" if reason else status
-            record_agent_reflection(final_message, result, dry_run=dry_run)
+            record_agent_reflection(final_message, result, dry_run=dry_run, profile=profile)
 
             return result, duration_ms
 
@@ -883,7 +885,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             status="failed",
             last_action=f"no result ({elapsed}s)",
         )
-        record_agent_reflection("", "failed:no_result_line", dry_run=dry_run)
+        record_agent_reflection(final_message, "failed:no_result_line", dry_run=dry_run, profile=profile)
 
         return "failed:no_result_line", duration_ms
 

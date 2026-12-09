@@ -5,12 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 from applypilot.learning.memory import Memory, read_open_issues
 from applypilot.learning.reflection import parse_reflection
 
-PROFILE = {"screening_answers": {"Python professional experience": 3,
-                                  "Python total experience": 6,
-                                  "Require sponsorship": False}}
+PROFILE = {"portal_credentials": {"email": "applicant@example.com", "password": "test-only"},
+           "screening_answers": {"Python professional experience": 3,
+                                 "Python total experience": 6,
+                                 "Require sponsorship": False}}
 ISSUE = {"id": "python-professional-experience", "category": "applicant_knowledge",
          "title": "Python professional experience", "detail": "Clarify commercial Python experience."}
-MAPPING = {"variant": "Commercial Python development duration", "source_key": "Python professional experience"}
+ACCOUNT = {"portal_id": "https://example.wd1.myworkdayjobs.com/tenant", "employer": "Example",
+           "event": "registered"}
 
 
 def output(**fields):
@@ -21,31 +23,54 @@ def test_parser_and_bounds():
     assert not parse_reflection("REFLECTION:invalid")["issues"]
     assert not parse_reflection('REFLECTION:{"issues":[{"id":"../bad"}]}')["issues"]
     assert parse_reflection(output(issues=[ISSUE]))["issues"] == [ISSUE]
-    assert not parse_reflection(output(mappings=[{"variant": "x" * 301, "source_key": "a"}]))["mappings"]
+    assert "mappings" not in parse_reflection(output(mappings=[{}]))
+    assert "resolved" not in parse_reflection(output(resolved=[{}]))
+    for invalid in ("https://user:password@example.com", "https://example.com?token=secret",
+                    "http://example.com", "https://example.com/#secret"):
+        assert not parse_reflection(output(accounts=[ACCOUNT | {"portal_id": invalid}]))["accounts"]
 
 
-def test_shared_memory_persists_and_references_current_answers(tmp_path):
-    Memory(tmp_path).record(output(mappings=[MAPPING]), "applied", PROFILE)
+def test_accounts_persist_across_outcomes_and_identities(tmp_path):
+    memory = Memory(tmp_path)
+    memory.record(output(accounts=[ACCOUNT]), "needs_review:missing_screening_answer", PROFILE)
+    memory.record(output(accounts=[ACCOUNT | {"event": "login_confirmed"}]), "failed", PROFILE)
+    memory.record(output(accounts=[ACCOUNT | {"event": "login_failed"}]), "failed", PROFILE)
+    memory.record(output(accounts=[ACCOUNT | {"event": "verification_pending"}]), "human_required:email_verification", PROFILE)
     context = json.loads(Memory(tmp_path).context(PROFILE))
-    assert context["mappings"][0]["source_key"] == MAPPING["source_key"]
-    assert "3" not in context["mappings"][0].values()
-    assert not json.loads(Memory(tmp_path).context({}))["mappings"]
-    assert (tmp_path / "learning" / "MEMORY.md").exists()
+    assert len(context["accounts"]) == 1
+    assert context["accounts"][0]["status"] == "confirmed"
+    assert context["accounts"][0]["last_login_at"]
+    assert context["accounts"][0]["created_at"]
+    assert not json.loads(memory.context({}))["accounts"]
+    assert not json.loads(memory.context(PROFILE | {"portal_credentials": {"email": "other@example.com"}}))["accounts"]
+    assert "test-only" not in memory.memory.read_text()
+    assert ACCOUNT["portal_id"] in Memory(tmp_path).context(PROFILE)
+    assert ACCOUNT["portal_id"] in memory.memory.read_text()
 
 
-def test_no_learning_from_unconfirmed_or_unknown_source(tmp_path):
+def test_unknown_failed_login_does_not_create_account(tmp_path):
     memory = Memory(tmp_path)
-    memory.record(output(mappings=[MAPPING]), "failed", PROFILE)
-    memory.record(output(mappings=[MAPPING]).replace("EVIDENCE:", "NOT_EVIDENCE:"), "applied", PROFILE)
-    memory.record(output(mappings=[MAPPING | {"source_key": "invented"}]), "applied", PROFILE)
-    assert not json.loads(memory.context(PROFILE))["mappings"]
+    memory.record(output(accounts=[ACCOUNT | {"event": "login_failed"}]), "failed", PROFILE)
+    assert not json.loads(memory.context(PROFILE))["accounts"]
 
 
-def test_conflicting_aliases_are_not_retrieved(tmp_path):
+def test_tenant_isolation_and_job_relevance(tmp_path):
     memory = Memory(tmp_path)
-    memory.record(output(mappings=[MAPPING]), "applied", PROFILE)
-    memory.record(output(mappings=[MAPPING | {"source_key": "Python total experience"}]), "applied", PROFILE)
-    assert not json.loads(memory.context(PROFILE))["mappings"]
+    other = ACCOUNT | {"portal_id": "https://other.wd1.myworkdayjobs.com/tenant", "employer": "Other"}
+    tenant = ACCOUNT | {"portal_id": ACCOUNT["portal_id"] + "-other"}
+    memory.record(output(accounts=[ACCOUNT, other, tenant]), "dry_run", PROFILE, dry_run=True)
+    accounts = json.loads(memory.context(PROFILE, {"url": other["portal_id"] + "/job/123"}))["accounts"]
+    assert len(accounts) == 3
+    assert accounts[0]["portal_id"] == other["portal_id"]
+
+
+def test_lessons_require_success(tmp_path):
+    memory = Memory(tmp_path)
+    lesson = {"category": "form_validation", "observation": "A mandatory field has a numeric format."}
+    memory.record(output(lessons=[lesson]), "failed", PROFILE)
+    assert not json.loads(memory.context(PROFILE))["lessons"]
+    memory.record(output(lessons=[lesson]), "applied", PROFILE)
+    assert json.loads(memory.context(PROFILE))["lessons"][0]["observation"] == lesson["observation"]
 
 
 def test_issue_lifecycle_concurrent_workers(tmp_path):
@@ -61,9 +86,11 @@ def test_issue_lifecycle_concurrent_workers(tmp_path):
     memory.open_issues.unlink()
     memory.context(PROFILE)
     assert memory.open_issues.exists()
-    memory.record(output(resolved=[{"id": ISSUE["id"], "source_key": MAPPING["source_key"]}]),
-                  "applied", PROFILE)
+    original, issues = memory.resolution_snapshot(PROFILE)
+    assert memory.commit_resolution(PROFILE, original, "# Applicant Knowledge\n- Three years of commercial Python.\n",
+                                    issues, [ISSUE["id"]]) == 1
     assert not memory.open_issues.exists()
+    assert "Three years" in memory.read_knowledge()
     record(None)
     assert memory.open_issues.exists()
     memory.open_issues.write_text(memory.open_issues.read_text().replace("- [ ]", "- [x]"))
@@ -71,10 +98,11 @@ def test_issue_lifecycle_concurrent_workers(tmp_path):
     assert not memory.open_issues.exists()
 
 
-def test_cannot_resolve_technical_issue_from_one_success(tmp_path):
+def test_cannot_resolve_technical_issue_interactively(tmp_path):
     memory = Memory(tmp_path)
     memory.record(output(issues=[ISSUE | {"category": "technical"}]), "failed", PROFILE)
-    memory.record(output(resolved=[{"id": ISSUE["id"], "source_key": MAPPING["source_key"]}]), "applied", PROFILE)
+    _, issues = memory.resolution_snapshot(PROFILE)
+    assert not issues
     assert memory.open_issues.exists()
 
 
