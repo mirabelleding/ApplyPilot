@@ -60,7 +60,9 @@ def build_playwright_override_args(cdp_port: int) -> list[str]:
         "@playwright/mcp@latest",
         f"--cdp-endpoint=http://localhost:{cdp_port}",
         f"--viewport-size={config.DEFAULTS['viewport']}",
+        "--caps=vision",
     ]
+
     return [
         "-c",
         'mcp_servers.playwright.command="npx"',
