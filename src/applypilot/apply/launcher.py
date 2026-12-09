@@ -48,6 +48,7 @@ from applypilot.apply.dashboard import (
     update_state,
 )
 from applypilot.database import get_connection
+from applypilot.learning.memory import record_agent_reflection
 
 logger = logging.getLogger(__name__)
 
@@ -671,6 +672,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         proc.stdin.close()
 
         text_parts: list[str] = []
+        final_message = ""
 
         with worker_log.open("a", encoding="utf-8", buffering=1) as lf:
             lf.write(log_header)
@@ -767,6 +769,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 lf.write(
                                     f"Tool-call limit reached: {tool_calls}\n"
                                 )
+                                record_agent_reflection("", "needs_review:tool_call_limit", dry_run=dry_run)
 
                                 return (
                                     "needs_review:tool_call_limit",
@@ -786,7 +789,8 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                             "turns": msg.get("num_turns", 0),
                         }
 
-                        text_parts.append(msg.get("result", ""))
+                        final_message = msg.get("result") or ""
+                        text_parts.append(final_message)
 
                 except json.JSONDecodeError:
                     text_parts.append(line)
@@ -812,12 +816,15 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         proc = None
 
         if returncode and returncode < 0:
+            record_agent_reflection("", "skipped", dry_run=dry_run)
+
             return "skipped", int((time.monotonic() - start) * 1000)
 
         if last_message_path and last_message_path.exists():
             last_message = last_message_path.read_text(
                 encoding="utf-8"
             ).strip()
+            final_message = last_message
 
             if last_message and not any(
                 part.strip() == last_message for part in text_parts
@@ -867,16 +874,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             )
 
             result = f"{status}:{reason}" if reason else status
-
-            if result == "needs_review:missing_screening_answer":
-                try:
-                    from applypilot.apply.pending_questions import record_pending_questions
-                    count = record_pending_questions(output, job)
-                    if not count:
-                        logger.warning("Missing screening answer reported without a valid PENDING_QUESTIONS payload")
-                except Exception:
-                    # Preserve the application outcome if the review file cannot be written.
-                    logger.exception("Could not persist pending screening questions")
+            record_agent_reflection(final_message, result, dry_run=dry_run)
 
             return result, duration_ms
 
@@ -885,6 +883,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             status="failed",
             last_action=f"no result ({elapsed}s)",
         )
+        record_agent_reflection("", "failed:no_result_line", dry_run=dry_run)
 
         return "failed:no_result_line", duration_ms
 
@@ -899,6 +898,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                 status="needs_review",
                 last_action="execution_timeout",
             )
+            record_agent_reflection("", "needs_review:execution_timeout", dry_run=dry_run)
 
             return "needs_review:execution_timeout", duration_ms
 
@@ -909,6 +909,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             status="needs_review",
             last_action=f"ERROR: {str(e)[:25]}",
         )
+        record_agent_reflection("", "needs_review:execution_error", dry_run=dry_run)
 
         return "needs_review:execution_error", duration_ms
 

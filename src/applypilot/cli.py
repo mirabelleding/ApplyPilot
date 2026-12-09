@@ -14,6 +14,7 @@ from rich.table import Table
 
 from applypilot import __version__, config
 from applypilot.agent import codex_login_ok, get_agent_backend
+from applypilot.learning.memory import read_open_issues
 
 console = get_console()
 
@@ -56,6 +57,12 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+def _open_issues_callback(value: bool) -> None:
+    if value:
+        typer.echo(read_open_issues(), nl=False)
+        raise typer.Exit()
+
+
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
@@ -66,6 +73,12 @@ def main(
         False, "--version", "-V",
         help="Show version and exit.",
         callback=_version_callback,
+        is_eager=True,
+    ),
+    agent_open_issues: bool = typer.Option(
+        False, "--agent-open-issues",
+        help="Print the agents' open issues and exit.",
+        callback=_open_issues_callback,
         is_eager=True,
     ),
 ) -> None:
