@@ -455,6 +455,20 @@ Applications requiring human verification are recorded for manual review.
 Workers close their browser normally and continue processing eligible jobs;
 no timed intervention window is required.
 
+### Supervised correspondence
+
+The same Gmail MCP module also supports a user-supervised correspondence
+mode with read-only email search and message-body retrieval:
+
+```bash
+python -m applypilot.integrations.gmail_mcp --correspondence
+```
+
+Use this mode only with a supervised MCP client. Application workers retain
+the default scoped tools and cannot select correspondence mode while their
+application context is present. Existing `gmail_reader_mcp` configurations
+remain compatible through a forwarding entry point.
+
 ### Security
 
 - Gmail access is restricted to read-only OAuth permissions.

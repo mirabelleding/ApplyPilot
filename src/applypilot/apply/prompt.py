@@ -293,9 +293,11 @@ On each application page containing new applicant fields:
      the job information and above the Resume section.
    - Do not rely on accessibility snapshots or screenshots captured
      before navigating to the current application page.
-   - If the Simplify sidebar is visible but the autofill button
-     cannot be located, wait 3 seconds and capture one fresh
-     screenshot before declaring autofill unavailable.
+- If the Simplify sidebar or its autofill control is not visible,
+  wait 3 seconds and capture one fresh screenshot.
+- Do not declare UNAVAILABLE without completing both inspections.
+- When the autofill control is visible, attempt activation before
+  any manual applicant field interaction.
    - If the button is visible but absent from the accessibility
      snapshot, use coordinate-based interaction.
    - Report UNAVAILABLE only after the required visual inspection
@@ -318,9 +320,9 @@ On each application page containing new applicant fields:
    exactly one standalone agent message before manual completion, in the format
    SIMPLIFY:<STATUS> - <brief observed evidence or reason>.
    Use one of these statuses:
-   - SUCCESS: autofill actually ran, confirmed by visible completion
-     feedback or observed newly populated fields. Partial coverage is
-     still success; remaining required fields are completed manually.
+    - SUCCESS: autofill ran automatically or through manual
+      activation, confirmed by visible completion feedback or
+      newly populated fields. Partial coverage is still success.
    - FAILED: attempted activation failed or an explicit autofill error
      occurred.
    - UNCONFIRMED: activation attempted but its effect cannot be verified.
@@ -695,6 +697,33 @@ Do not terminate prematurely. Report unresolved blockers only
 when they prevent further permitted progression.
 
 == WORKFLOW ==
+Apply this workflow only after the actual job application form
+has loaded, not on login, registration, authentication or
+intermediate navigation pages.
+
+If authentication is required, complete the permitted authentication
+workflow first. Inspect Simplify anew once the actual application
+form becomes available.
+
+Evaluate Simplify availability only after the actual application
+form has loaded, following authentication if required.
+
+Once activated, Simplify may automatically initiate autofill
+on subsequent application pages.
+
+On subsequent pages:
+- Allow automatic autofill to initialize and complete before
+  interacting with applicant fields.
+- If autofill is already processing or has completed, do not
+  activate it again.
+- If automatic autofill has not started and the autofill
+  control is available, activate it manually.
+- If neither automatic autofill nor an activation control is
+  available after the bounded initialization retry, proceed
+  with native form completion.
+
+An unavailable control on an earlier page does not establish
+unavailability on subsequent application pages.
 
 1. Navigate to the posting. Verify hard eligibility using ELIGIBILITY.
 2. Open the application. If email-only, finish with

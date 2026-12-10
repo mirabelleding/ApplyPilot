@@ -1,4 +1,4 @@
-"""Unit tests for the independent Gmail correspondence reader."""
+"""Unit tests for the unified Gmail MCP correspondence mode."""
 
 import base64
 from email.message import EmailMessage
@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("mcp")
 pytest.importorskip("googleapiclient")
 
-from applypilot.integrations import gmail_reader_mcp as reader
+from applypilot.integrations import gmail_mcp as reader
 
 
 def _raw_message() -> str:
@@ -69,3 +69,40 @@ def test_application_context_rejected(monkeypatch):
     monkeypatch.setenv("APPLYPILOT_MAIL_CONTEXT", "{}")
     with pytest.raises(RuntimeError, match="not an application-agent tool"):
         reader._mail_service()
+
+
+@pytest.mark.parametrize("context", ["", "{}", "invalid"])
+def test_correspondence_mode_rejects_application_context(monkeypatch, context):
+    monkeypatch.setenv("APPLYPILOT_MAIL_CONTEXT", context)
+
+    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+        reader.build_server(correspondence=True)
+
+    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+        reader.read_email("message-1")
+
+    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+        reader.search_emails("subject:interview")
+
+
+@pytest.mark.parametrize("correspondence, expected", [
+    (False, {"mailbox_status", "check_test_email", "check_recruitment_email"}),
+    (True, {"mailbox_status", "check_test_email", "search_emails", "read_email"}),
+])
+def test_mode_specific_tool_registration(monkeypatch, correspondence, expected):
+    monkeypatch.delenv("APPLYPILOT_MAIL_CONTEXT", raising=False)
+    server = Mock()
+    monkeypatch.setattr(reader, "MCPServer", lambda _: server)
+    assert reader.build_server(correspondence=correspondence) is server
+    registered = {call.args[0].__name__ for call in server.tool.return_value.call_args_list}
+    assert registered == expected
+
+
+def test_default_mode_with_empty_application_context(monkeypatch):
+    monkeypatch.setenv("APPLYPILOT_MAIL_CONTEXT", "")
+    server = Mock()
+    monkeypatch.setattr(reader, "MCPServer", lambda _: server)
+    reader.main([])
+    registered = {call.args[0].__name__ for call in server.tool.return_value.call_args_list}
+    assert registered == {"mailbox_status", "check_test_email", "check_recruitment_email"}
+    server.run.assert_called_once_with(transport="stdio")
