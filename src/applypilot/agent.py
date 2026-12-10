@@ -71,6 +71,26 @@ def build_playwright_override_args(cdp_port: int) -> list[str]:
     ]
 
 
+def build_simplify_mcp_config(cdp_port: int) -> dict:
+    return {
+        "command": sys.executable,
+        "args": ["-m", "applypilot.integrations.simplify_mcp", "--cdp-port", str(cdp_port)],
+    }
+
+
+def build_simplify_override_args(cdp_port: int) -> list[str]:
+    server = build_simplify_mcp_config(cdp_port)
+
+    return [
+        "-c",
+        f'mcp_servers.simplify.command={json.dumps(server["command"])}',
+        "-c",
+        f'mcp_servers.simplify.args={json.dumps(server["args"])}',
+        "-c",
+        'mcp_servers.simplify.tools.autofill.approval_mode="approve"',
+    ]
+
+
 def build_gmail_override_args(mail_context: str = "") -> list[str]:
     return [
         "-c",

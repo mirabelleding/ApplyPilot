@@ -62,12 +62,13 @@ def test_prompt_selects_completion_workflow(monkeypatch, tmp_path, enabled):
     text = prompt.build_prompt(job, "Resume text", worker_dir=tmp_path / "worker", dry_run=True, profile=profile)
     assert "== FORM COMPLETION POLICY ==" in text
     assert "Complete ONLY outstanding mandatory fields" in text
-    assert "Check work authorization, sponsorship, consent" in text
+    assert "Do not verify, audit, compare, rewrite or reconstruct" in text
     assert "DRY RUN: Never trigger final submission" in text
     assert "PRIMARY AUTOFILL AND COMPLETION" not in text
 
     if enabled:
         assert "== SIMPLIFY AUTOFILL ==" in text
+        assert "simplify/autofill" in text
         assert "SIMPLIFY:<STATUS>" in text
         assert "Autofill This Page" in text
         assert "== NATIVE FORM COMPLETION ==" not in text

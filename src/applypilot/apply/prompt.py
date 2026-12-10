@@ -260,107 +260,46 @@ DISCOVERY SOURCE
 
 SIMPLIFY_AUTOFILL = """== SIMPLIFY AUTOFILL ==
 
-Use Simplify Copilot as the primary autofill provider where supported
-and authorized. Use only autofill, not tailoring, paid services,
-referrals or submission functionality. Do not install extensions
-or use private extension interfaces.
+Use Simplify Copilot only for authorized autofill, not tailoring, paid
+services, referrals or submission. Do not install extensions or use
+private extension interfaces.
 
-PRIOR APPLICATION DETECTION
+When viewing the job posting, check Simplify's application history
+notification using current observations and visual inspection if needed.
+If it explicitly confirms a prior application to this position, log
+SIMPLIFY:SKIPPED and terminate with RESULT:EXCLUDED:already_applied.
+Do not navigate away from a loaded form solely to repeat this check.
 
-- Inspect the job posting for Simplify's application history notification.
-  Prefer the current accessibility snapshot; use visual inspection
-  if the notification cannot be evaluated semantically.
-- If Simplify explicitly confirms that the applicant has already
-  applied to the current position, terminate with
-  RESULT:EXCLUDED:already_applied (simplify).
-- Log SIMPLIFY:SKIPPED - Previously submitted application detected.
-- Do not attempt duplicate submission.
+On each actual application page containing new applicant fields, after
+any required authentication:
 
-AUTOFILL DETECTION AND ACTIVATION
+1. Call simplify/autofill with the current application page URL exactly
+   as reported by the browser. The Python integration handles detection,
+   initialization, activation and readiness polling. Invoke it once per
+   page, not after each field interaction.
+2. If ready is true, advance using the employer's native navigation
+   control. Refresh the snapshot if activation was attempted or current
+   references are stale. Do not audit populated fields.
+3. If activated is true but readiness is unconfirmed, refresh the form
+   once and complete outstanding mandatory fields. Do not reactivate.
+4. If detection is inconclusive or no control was found, use one fresh
+   viewport screenshot. Confirm ownership visually before interacting.
+   Use browser_mouse_click_xy only for a positively identified enabled
+   Simplify "Autofill This Page" control if no activation was attempted.
+   Never activate employer-native autofill buttons. After a visual
+   activation, wait for completion and refresh the form once.
+   If activation may already have occurred, inspect only; do not retry.
+   If the sidebar is still processing, allow bounded completion time.
+5. Complete remaining mandatory fields and advance according to FORM
+   COMPLETION POLICY. Repeat only on the next actual application page.
 
-Evaluate autofill availability only after the actual application
-form has loaded. Complete any required authentication first.
+The tool logs its structured outcome automatically. For a visual fallback,
+emit one SIMPLIFY:<STATUS> line describing observed evidence (SUCCESS,
+FAILED, UNCONFIRMED, or UNAVAILABLE). Do not report UNAVAILABLE merely
+because semantic detection failed. If no application form was reached,
+emit SIMPLIFY:NOT_REACHED before REFLECTION.
 
-1. Inspect the current browser_snapshot for Simplify controls.
-   Recognize labels including "Autofill", "Apply with Autofill",
-   "Autofill This Page" and "Continue Application".
-
-   Confirm ownership through surrounding Simplify branding or
-   other identifiable extension UI. An autofill label alone
-   does not establish that a control belongs to Simplify.
-   Do not activate employer-native autofill controls.
-
-2. Once activated, Simplify may automatically initiate autofill
-   on subsequent application pages. If autofill is already
-   processing or has completed, do not activate it again.
-
-3. If an enabled Simplify activation control is semantically
-   accessible, activate it using browser_click.
-
-4. If no Simplify control or autofill status is found in the
-   current snapshot:
-   - Wait 3 seconds for extension initialization.
-   - Refresh the accessibility snapshot.
-   - If Simplify remains undetected, MUST capture a fresh
-     browser_take_screenshot with fullPage=false.
-   - Visually inspect the entire viewport for the Simplify sidebar.
-   - If an enabled autofill control is visible but not semantically
-     accessible, use browser_mouse_click_xy.
-   - Only proceed with native completion if visual inspection
-     also confirms that autofill is unavailable.
-
-- UNAVAILABLE: no usable Simplify autofill control was found
-  after semantic inspection and mandatory visual fallback.
-  This status requires a screenshot of the current application
-  page when semantic detection has failed.
-
-5. After activation, wait 5 seconds using browser_wait_for and
-   refresh the form using browser_snapshot. If autofill is still
-   processing, allow it to complete within the execution budget
-   before interacting with applicant fields.
-
-Do not take screenshots when semantic observations are sufficient.
-An unavailable control on an earlier page does not establish
-unavailability on subsequent application pages.
-
-PAGE READINESS
-
-- Treat Simplify's enabled "Continue Application" control
-  as a positive signal that mandatory fields are populated.
-- Prefer semantic control states and reuse existing observations.
-- When readiness is established, advance directly using the
-  employer's native navigation control without additional audits.
-- Otherwise, complete outstanding mandatory fields in a batch
-  and attempt native progression.
-- Do not repeatedly inspect Simplify's state after individual
-  field interactions.
-- Final submission remains governed by FINALIZATION.
-
-AUTOFILL OUTCOME
-
-For each inspected application page, emit exactly one standalone
-agent message before native completion or progression:
-
-SIMPLIFY:<STATUS> - <brief observed evidence or reason>
-
-- SUCCESS: automatic or manual autofill confirmed by completion
-  feedback or newly populated fields. Partial coverage is success.
-- FAILED: activation failed or an explicit autofill error occurred.
-- UNCONFIRMED: activation attempted but its effect cannot be verified.
-- UNAVAILABLE: no supported autofill control found after semantic
-  inspection and bounded visual fallback.
-- SKIPPED: activation was unsupported, unauthorized or unnecessary.
-
-A successful click alone does not establish autofill success.
-Do not add browser calls or include applicant data solely for logging.
-If intermediate messages cannot be emitted, include the outcome
-lines before REFLECTION in the final response.
-
-If no application form was reached and no Simplify outcome has
-already been reported, emit SIMPLIFY:NOT_REACHED - <reason>.
-
-Proceed according to PAGE READINESS and FORM COMPLETION POLICY
-using the latest observations.
+Final submission remains governed by FINALIZATION.
 """
 
 NATIVE_FORM_COMPLETION = """== NATIVE FORM COMPLETION ==
@@ -712,34 +651,6 @@ Do not terminate prematurely. Report unresolved blockers only
 when they prevent further permitted progression.
 
 == WORKFLOW ==
-Apply this workflow only after the actual job application form
-has loaded, not on login, registration, authentication or
-intermediate navigation pages.
-
-If authentication is required, complete the permitted authentication
-workflow first. Inspect Simplify anew once the actual application
-form becomes available.
-
-Evaluate Simplify availability only after the actual application
-form has loaded, following authentication if required.
-
-Once activated, Simplify may automatically initiate autofill
-on subsequent application pages.
-
-On subsequent pages:
-- Allow automatic autofill to initialize and complete before
-  interacting with applicant fields.
-- If autofill is already processing or has completed, do not
-  activate it again.
-- If automatic autofill has not started and the autofill
-  control is available, activate it manually.
-- If neither automatic autofill nor an activation control is
-  available after the bounded initialization retry, proceed
-  with native form completion.
-
-An unavailable control on an earlier page does not establish
-unavailability on subsequent application pages.
-
 1. Navigate to the posting. Verify hard eligibility using ELIGIBILITY.
 2. Open the application. If email-only, finish with
    RESULT:NEEDS_REVIEW:email_submission_required.

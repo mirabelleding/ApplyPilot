@@ -11,6 +11,7 @@ import logging
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -25,7 +26,13 @@ from rich import get_console
 from rich.live import Live
 
 from applypilot import config
-from applypilot.agent import build_gmail_override_args, build_playwright_override_args, get_agent_backend
+from applypilot.agent import (
+    build_gmail_override_args,
+    build_playwright_override_args,
+    build_simplify_mcp_config,
+    build_simplify_override_args,
+    get_agent_backend,
+)
 from applypilot.apply import prompt as prompt_mod
 from applypilot.apply.chrome import (
     BASE_CDP_PORT,
@@ -55,6 +62,7 @@ from applypilot.apply.usage import (
     normalize_usage,
 )
 from applypilot.database import get_connection
+from applypilot.integrations.simplify import format_outcome as format_simplify_outcome
 from applypilot.learning.memory import record_agent_reflection
 
 logger = logging.getLogger(__name__)
@@ -99,6 +107,10 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
             },
         }
     }
+    if config.SIMPLIFY_ENABLED:
+        mcp_config["mcpServers"]["simplify"] = build_simplify_mcp_config(cdp_port)
+        mcp_config["mcpServers"]["playwright"]["args"].append("--caps=vision")
+
     if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
         mcp_config["mcpServers"]["gmail"] = {
             "command": sys.executable,
@@ -114,6 +126,9 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
 def _make_codex_overrides(cdp_port: int, mail_context: str = "") -> list[str]:
     """Build `codex exec -c` overrides for Playwright MCP."""
     args = build_playwright_override_args(cdp_port)
+
+    if config.SIMPLIFY_ENABLED:
+        args.extend(build_simplify_override_args(cdp_port))
 
     if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
         args.extend(build_gmail_override_args(mail_context))
@@ -472,7 +487,7 @@ def build_manual_command(
         return (
             f"codex exec --model {backend.model} --dangerously-bypass-approvals-and-sandbox "
             f'--cd "{config.APP_DIR}" --skip-git-repo-check '
-            f"{' '.join(_make_codex_overrides(port))} "
+            f"{shlex.join(_make_codex_overrides(port))} "
             f'--output-last-message "{prompt_file.with_suffix(".last-message.txt")}" '
             f'< "{prompt_file}"'
         )
@@ -736,6 +751,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
         text_parts: list[str] = []
         final_message = ""
+        simplify_call_ids: set[str] = set()
 
         with worker_log.open("a", encoding="utf-8", buffering=1) as lf:
             lf.write(log_header)
@@ -781,15 +797,19 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
                             elif bt == "tool_use":
                                 raw_name = block.get("name", "")
-                                submission_possible |= (
-                                    may_have_submitted("playwright", raw_name.removeprefix("mcp__playwright__"))
-                                    if raw_name.startswith("mcp__playwright__") else True
-                                )
+                                if raw_name == "mcp__simplify__autofill":
+                                    simplify_call_ids.add(block.get("id", ""))
+                                else:
+                                    submission_possible |= (
+                                        may_have_submitted("playwright", raw_name.removeprefix("mcp__playwright__"))
+                                        if raw_name.startswith("mcp__playwright__") else True
+                                    )
 
                                 name = (
                                     block.get("name", "")
                                     .replace("mcp__playwright__", "")
                                     .replace("mcp__gmail__", "gmail:")
+                                    .replace("mcp__simplify__", "simplify:")
                                 )
 
                                 inp = block.get("input", {})
@@ -819,6 +839,22 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                     last_action=desc,
                                 )
 
+                    elif backend.name == "claude" and msg_type == "user":
+                        for block in msg.get("message", {}).get("content", []):
+                            if block.get("type") != "tool_result":
+                                continue
+
+                            call_id = block.get("tool_use_id", "")
+
+                            if call_id in simplify_call_ids:
+                                simplify_call_ids.discard(call_id)
+                                outcome = (
+                                    "SIMPLIFY:FAILED - tool_error"
+                                    if block.get("is_error")
+                                    else format_simplify_outcome(block.get("content"))
+                                )
+                                lf.write(outcome + "\n")
+
                     elif backend.name == "codex" and msg_type == "item.completed":
                         item = msg.get("item", {})
                         item_type = item.get("type")
@@ -843,6 +879,15 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 desc += f" [{_classify_mcp_error(item)}]"
 
                             lf.write(f"  >> {desc}\n")
+
+                            if server == "simplify" and tool == "autofill":
+                                outcome = (
+                                    "SIMPLIFY:FAILED - tool_error"
+                                    if status == "failed"
+                                    else format_simplify_outcome(item.get("result"))
+                                )
+                                lf.write(outcome + "\n")
+
                             lf.flush()
 
                             ws = get_state(worker_id)

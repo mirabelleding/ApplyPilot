@@ -485,8 +485,18 @@ optional autofill provider for supported application forms.
 When enabled, Simplify Copilot performs initial form completion, while
 the application agent addresses outstanding mandatory fields, validation
 requirements, and application-specific questions.
+ApplyPilot detects and activates visible Simplify controls using a dedicated
+Python Playwright MCP tool connected to the existing worker browser. The tool
+returns readiness and activation status without sending repeated snapshots to
+the model. Visual fallback remains available when semantic detection fails.
 
 ### Configuration
+
+Install the optional MCP dependency (already included in the Gmail extra):
+
+```bash
+pip install -e ".[simplify]"
+```
 
 Install and configure the Simplify Copilot extension in the Chrome
 profile used by ApplyPilot.

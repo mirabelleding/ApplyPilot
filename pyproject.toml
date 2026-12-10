@@ -37,6 +37,7 @@ gmail = [
     "mcp>=2.3,<3",
 ]
 
+simplify = ["mcp>=2.3,<3"]
 dev = ["pytest>=7.0", "ruff>=0.1"]
 
 [project.scripts]
