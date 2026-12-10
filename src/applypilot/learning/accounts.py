@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS accounts (
     identity TEXT NOT NULL, portal_id TEXT NOT NULL, employer TEXT NOT NULL,
@@ -15,6 +15,16 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS accounts (
 EVENTS = {"registered", "verification_pending", "login_confirmed", "login_failed"}
 _HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 _PATH = re.compile(r"(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,4}")
+_WORKDAY_LOCALE = re.compile(r"[a-z]{2}-[a-z]{2}", re.IGNORECASE)
+# A provider-wide origin or an aggregator does not identify a tenant.
+_SHARED_DOMAINS = (
+    "greenhouse.io", "greenhouse.com", "grnh.se", "lever.co", "ashbyhq.com",
+    "myworkdayjobs.com", "myworkday.com", "workday.com", "smartrecruiters.com",
+    "workable.com", "jobvite.com", "icims.com", "taleo.net", "oraclecloud.com",
+    "adp.com", "bamboohr.com", "successfactors.com", "indeed.com", "indeed.ca",
+    "linkedin.com", "glassdoor.com", "glassdoor.ca", "ziprecruiter.com",
+    "google.com", "jobbank.gc.ca", "careerjet.ca",
+)
 
 
 def portal_identity(profile: dict) -> str:
@@ -84,7 +94,47 @@ def record_accounts(connection: sqlite3.Connection, profile: dict, observations:
         )
 
 
+def _realm_url(value: object) -> SplitResult | None:
+    if not isinstance(value, str) or not value:
+        return None
+
+    try:
+        parts = urlsplit(value)
+
+        if (parts.scheme == "https" and parts.hostname and parts.port in (None, 443)
+            and parts.username is None and parts.password is None):
+            return parts
+    except ValueError:
+        pass
+
+    return None
+
+
+def _realm_path(url: SplitResult) -> tuple[str, ...]:
+    parts = tuple(url.path.strip("/").split("/")) if url.path.strip("/") else ()
+
+    if (url.hostname or "").endswith(".myworkdayjobs.com") and parts and _WORKDAY_LOCALE.fullmatch(parts[0]):
+        return parts[1:]
+
+    return parts
+
+
+def _matches_realm(portal: SplitResult, target: SplitResult) -> bool:
+    if portal.hostname != target.hostname:
+        return False
+
+    realm = _realm_path(portal)
+
+    if realm:
+        return _realm_path(target)[:len(realm)] == realm
+
+    host = portal.hostname or ""
+
+    return not any(host == domain or host.endswith("." + domain) for domain in _SHARED_DOMAINS)
+
+
 def known_accounts(connection: sqlite3.Connection, profile: dict, job: dict | None = None) -> list[dict]:
+    """Return all records for inspection, or only job-relevant account hints."""
     identity = portal_identity(profile)
 
     if not identity:
@@ -94,15 +144,27 @@ def known_accounts(connection: sqlite3.Connection, profile: dict, job: dict | No
         """SELECT portal_id, employer, status, created_at, last_login_at, last_seen FROM accounts
            WHERE identity=? ORDER BY last_seen DESC, portal_id""", (identity,)
     )]
-    job = job or {}
+    if job is None:
+        return rows
 
-    try:
-        host = urlsplit(job.get("application_url") or job.get("url") or "").hostname
-    except ValueError:
-        host = None
-
+    targets = tuple(target for key in ("application_url", "url")
+                    if (target := _realm_url(job.get(key))) is not None)
     employer = str(job.get("company") or "").strip().casefold()
-    rows.sort(key=lambda row: (urlsplit(row["portal_id"]).hostname != host,
-                               not employer or row["employer"].casefold() != employer))
+    matches = []
+    employer_hints = []
 
-    return rows
+    for row in rows:
+        portal = _realm_url(row["portal_id"])
+
+        if portal is None:
+            continue
+
+        if any(_matches_realm(portal, target) for target in targets):
+            matches.append(row)
+        elif (employer and row["employer"].strip().casefold() == employer
+              and not any(portal.hostname == target.hostname for target in targets)):
+            # An explicit employer name can identify a separate login origin,
+            # but never overrides a conflicting tenant on the same host.
+            employer_hints.append(row)
+
+    return matches + employer_hints

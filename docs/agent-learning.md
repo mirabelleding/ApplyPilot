@@ -48,11 +48,19 @@ Records are keyed by a hash of the configured email and the actual HTTPS
 account realm (origin plus a stable tenant/site path when needed). Passwords
 and raw email addresses are not stored in the registry. No account is inferred
 from an unknown-identity session or an unconfirmed registration attempt. Account
-records are advisory and potentially stale; the application prompt contains a
-bounded registry with job-relevant records prioritized. The complete registry
-for the configured identity is visible in `MEMORY.md`. Accounts are learned
-from new reflections rather than inferred from historical applications. An
-interrupted worker that never emits a reflection may lose its account observation.
+records are advisory and potentially stale. Application prompts receive only
+compact job-relevant hints matched by HTTPS host and tenant path (or an explicit
+employer name on a separate origin), not the full registry. Unknown redirects
+and unmatched realms may have no hints; this does not prove account absence.
+The complete registry for the configured identity remains visible in `MEMORY.md`.
+Accounts are learned from new reflections rather than inferred from historical
+applications. An interrupted worker that never emits a reflection may lose its
+account observation.
+
+Application context also excludes the unresolved-issue backlog and legacy
+question evidence. Both remain persisted for human resolution and diagnostics.
+Human-confirmed `KNOWLEDGE.md` and bounded reusable operational lessons remain
+available to the application agent.
 
 ## Upgrade
 

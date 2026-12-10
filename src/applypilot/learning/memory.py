@@ -202,7 +202,13 @@ class Memory:
                ORDER BY occurrences DESC, last_seen DESC, observation_key LIMIT 20"""
         )]
 
-        return {"lessons": lessons, "accounts": known_accounts(connection, profile, job)}
+        accounts = known_accounts(connection, profile, job)
+
+        if job is not None:
+            accounts = [{key: account[key] for key in ("portal_id", "employer", "status")}
+                        for account in accounts]
+
+        return {"lessons": lessons, "accounts": accounts}
 
     def _render(self, connection: sqlite3.Connection, profile: dict) -> None:
         issues = self._issues(connection)
@@ -251,8 +257,8 @@ class Memory:
         _atomic_write(self.open_issues, "\n".join(lines) + "\n")
 
     @staticmethod
-    def _bounded(data: dict) -> dict:
-        budgets = {"accounts": 10000, "lessons": 2000, "open_issues": 2500,
+    def _bounded(data: dict, *, account_budget: int = 10000) -> dict:
+        budgets = {"accounts": account_budget, "lessons": 2000, "open_issues": 2500,
                    "legacy_question_evidence": 1200}
         result = {}
 
@@ -274,21 +280,26 @@ class Memory:
         return result
 
     def context(self, profile: dict, job: dict | None = None) -> str:
-        """Refresh derived views and return bounded, backend-independent context."""
+        """Refresh views; application context excludes the human resolution backlog."""
         with self._transaction() as connection:
             self._read_checked(connection)
             legacy = self._migrate_legacy(connection)
             self._render(connection, profile)
             data = self._knowledge(connection, profile, job)
-            data["open_issues"] = self._issues(connection)[:30]
+            if job is None:
+                # Retain the existing diagnostic view for callers without a job.
+                data["open_issues"] = self._issues(connection)[:30]
 
-            if any(item["id"] == "legacy-screening-questions" for item in data["open_issues"]):
-                records = connection.execute("SELECT payload FROM legacy_questions LIMIT 12")
-                data["legacy_question_evidence"] = [
-                    clean_text(json.loads(row[0]).get("question"), 300) for row in records
-                ]
+                if any(item["id"] == "legacy-screening-questions" for item in data["open_issues"]):
+                    records = connection.execute("SELECT payload FROM legacy_questions LIMIT 12")
+                    data["legacy_question_evidence"] = [
+                        clean_text(json.loads(row[0]).get("question"), 300) for row in records
+                    ]
 
         self._remove_migrated(legacy)
+
+        if job is not None:
+            return json.dumps(self._bounded(data, account_budget=2500), ensure_ascii=False, separators=(",", ":"))
 
         return json.dumps(self._bounded(data), ensure_ascii=False)
 

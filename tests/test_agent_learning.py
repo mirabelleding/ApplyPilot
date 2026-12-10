@@ -60,8 +60,53 @@ def test_tenant_isolation_and_job_relevance(tmp_path):
     tenant = ACCOUNT | {"portal_id": ACCOUNT["portal_id"] + "-other"}
     memory.record(output(accounts=[ACCOUNT, other, tenant]), "dry_run", PROFILE, dry_run=True)
     accounts = json.loads(memory.context(PROFILE, {"url": other["portal_id"] + "/job/123"}))["accounts"]
-    assert len(accounts) == 3
-    assert accounts[0]["portal_id"] == other["portal_id"]
+    assert accounts == [{"portal_id": other["portal_id"], "employer": "Other", "status": "registered"}]
+    assert len(json.loads(memory.context(PROFILE))["accounts"]) == 3
+    assert all(record["portal_id"] in memory.memory.read_text() for record in (ACCOUNT, other, tenant))
+
+    localized = {"application_url": "https://example.wd1.myworkdayjobs.com/en-US/tenant/job/123"}
+    assert [a["portal_id"] for a in json.loads(memory.context(PROFILE, localized))["accounts"]] == [ACCOUNT["portal_id"]]
+    assert not json.loads(memory.context(PROFILE, {"url": ACCOUNT["portal_id"] + "-unrelated/job/123", "company": "Example"}))["accounts"]
+
+
+def test_account_hints_match_direct_origins_not_shared_roots(tmp_path):
+    memory = Memory(tmp_path)
+    accounts = [
+        ACCOUNT | {"portal_id": "https://careers.example.com"},
+        ACCOUNT | {"portal_id": "https://jobs.lever.co", "employer": "Provider"},
+        ACCOUNT | {"portal_id": "https://jobs.lever.co/example"},
+        ACCOUNT | {"portal_id": "https://jobs.lever.co/other", "employer": "Other"},
+    ]
+    memory.record(output(accounts=accounts), "failed", PROFILE)
+
+    def hints(job):
+        return [a["portal_id"] for a in json.loads(memory.context(PROFILE, job))["accounts"]]
+
+    assert hints({"url": "https://careers.example.com/job/123"}) == [accounts[0]["portal_id"]]
+    assert hints({"url": "https://jobs.lever.co/example/job/123"}) == [accounts[2]["portal_id"]]
+    assert not hints({"url": "https://jobs.lever.co/example-other/job/123"})
+    assert not hints({"url": "https://grnh.se/short-link", "site": "Example"})
+    assert set(hints({"url": "https://grnh.se/short-link", "company": "Example"})) == {
+        a["portal_id"] for a in accounts if a["employer"] == "Example"
+    }
+    assert not hints({"url": "https://careers.example.com:8443/job/123"})
+
+
+def test_application_context_excludes_backlog_without_losing_it(tmp_path):
+    memory = Memory(tmp_path)
+    legacy = tmp_path / "pending_questions.json"
+    legacy.write_text(json.dumps([{"question": "Legacy question"}]))
+    lesson = {"category": "form_validation", "observation": "A mandatory field has a numeric format."}
+    memory.record(output(issues=[ISSUE], lessons=[lesson]), "applied", PROFILE)
+    data = json.loads(memory.context(PROFILE, {"url": "https://example.com/job"}))
+    assert set(data) == {"accounts", "lessons"}
+    assert data["lessons"][0]["observation"] == lesson["observation"]
+    assert ISSUE["id"] in memory.open_issues.read_text()
+    assert memory.resolution_snapshot(PROFILE)[1][0]["id"] == ISSUE["id"]
+    diagnostic = json.loads(memory.context(PROFILE))
+    assert diagnostic["legacy_question_evidence"] == ["Legacy question"]
+    assert any(i["id"] == ISSUE["id"] for i in diagnostic["open_issues"])
+
 
 
 def test_lessons_require_success(tmp_path):
@@ -141,3 +186,35 @@ def test_missing_reflection_not_silent(tmp_path):
         payload = json.loads(connection.execute("SELECT payload FROM reflections").fetchone()[0])
 
     assert "no agent conclusion" in payload["conclusion"]
+
+
+def test_generated_prompt_uses_scoped_context_and_stable_prefix(tmp_path, monkeypatch):
+    from applypilot import config
+    from applypilot.apply import prompt
+
+    monkeypatch.setattr(config, "APP_DIR", tmp_path)
+    monkeypatch.setattr(config, "SIMPLIFY_ENABLED", True)
+    monkeypatch.setattr(config, "load_search_config", lambda: {})
+    monkeypatch.setattr(config, "load_blocked_sso", lambda: [])
+    memory = Memory(tmp_path)
+    other = ACCOUNT | {"portal_id": "https://other.wd1.myworkdayjobs.com/tenant", "employer": "Other"}
+    memory.record(output(accounts=[ACCOUNT, other], issues=[ISSUE]), "failed", PROFILE)
+    memory.knowledge.write_text("# Applicant Knowledge\n- Confirmed applicant fact.\n")
+    profile = PROFILE | {
+        "personal": {"full_name": "Example Applicant", "email": "applicant@example.com", "phone": "5550100"},
+        "work_authorization": {}, "compensation": {"salary_expectation": 100000},
+    }
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.4\n")
+    job = {"title": "Software Engineer", "url": ACCOUNT["portal_id"] + "/job/123",
+           "tailored_resume_path": str(resume)}
+    first = prompt.build_prompt(job, "Resume text", profile=profile, worker_dir=tmp_path / "worker", dry_run=True)
+    second = prompt.build_prompt(job | {"url": other["portal_id"] + "/job/456"}, "Resume text",
+                                 profile=profile, worker_dir=tmp_path / "worker", dry_run=True)
+    assert first.split("== JOB ==")[0] == second.split("== JOB ==")[0]
+    assert "Confirmed applicant fact." in first and "Resume text" in first.split("== JOB ==")[0]
+    assert ACCOUNT["portal_id"] in first.split("== SHARED AGENT MEMORY")[1]
+    assert other["portal_id"] not in first
+    assert ISSUE["id"] not in first
+    assert "simplify/autofill" in first
+    assert "DRY RUN: Never trigger final submission" in first
