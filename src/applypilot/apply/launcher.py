@@ -43,9 +43,16 @@ from applypilot.apply.dashboard import (
     get_totals,
     init_worker,
     record_application_result,
+    record_usage,
     render_full,
     reset_dashboard,
     update_state,
+)
+from applypilot.apply.usage import (
+    is_usage_exhausted,
+    is_usage_exhausted_line,
+    may_have_submitted,
+    normalize_usage,
 )
 from applypilot.database import get_connection
 from applypilot.learning.memory import record_agent_reflection
@@ -62,6 +69,7 @@ POLL_INTERVAL = config.DEFAULTS["poll_interval"]
 
 # Thread-safe shutdown coordination
 _stop_event = threading.Event()
+_quota_exhausted = threading.Event()
 
 # Track active agent processes for skip (Ctrl+C) handling
 _claude_procs: dict[int, subprocess.Popen] = {}
@@ -155,7 +163,8 @@ def acquire_job(
 
             row = conn.execute("""
                 SELECT url, title, site, application_url, tailored_resume_path,
-                       fit_score, location, full_description, cover_letter_path
+                       fit_score, location, full_description, cover_letter_path,
+                       apply_status, last_attempted_at
                 FROM jobs_work_queue
                 WHERE url = ?
                   AND (NOT ? OR tailored_resume_path IS NOT NULL)
@@ -198,7 +207,8 @@ def acquire_job(
 
             row = conn.execute(f"""
                 SELECT url, title, site, application_url, tailored_resume_path,
-                       fit_score, location, full_description, cover_letter_path
+                       fit_score, location, full_description, cover_letter_path,
+                       apply_status, last_attempted_at
                 FROM jobs_work_queue
                 WHERE (NOT ? OR tailored_resume_path IS NOT NULL)
                   AND applied_at IS NULL
@@ -317,6 +327,42 @@ def release_lock(url: str) -> None:
         WHERE url = ? AND apply_status = 'in_progress'
     """, (url,))
     conn.commit()
+
+
+def release_quota_job(job: dict, *, submission_uncertain: bool = False) -> None:
+    """Release a claim without recording quota exhaustion as a job failure."""
+    conn = get_connection()
+
+    if submission_uncertain:
+        conn.execute("""
+            UPDATE jobs SET apply_status = 'needs_review',
+                            apply_error = 'submission_uncertain',
+                            agent_id = NULL
+            WHERE url = ? AND apply_status = 'in_progress'
+        """, (job["url"],))
+    else:
+        conn.execute("""
+            UPDATE jobs SET apply_status = ?, last_attempted_at = ?, agent_id = NULL
+            WHERE url = ? AND apply_status = 'in_progress'
+        """, (job.get("apply_status"), job.get("last_attempted_at"), job["url"]))
+
+    conn.commit()
+
+
+def _stop_for_quota(worker_id: int) -> None:
+    with _claude_lock:
+        if _quota_exhausted.is_set():
+            return
+
+        _quota_exhausted.set()
+        _stop_event.set()
+        peers = [proc for wid, proc in _claude_procs.items() if wid != worker_id]
+
+    add_event(f"[W{worker_id}] Token allowance exhausted — stopping")
+
+    for proc in peers:
+        if proc.poll() is None:
+            _kill_process_tree(proc.pid)
 
 
 # ---------------------------------------------------------------------------
@@ -634,13 +680,18 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     )
 
     start = time.monotonic()
-    stats: dict = {}
+    submission_possible = False
+    prompt_dispatched = False
+    local_quota = False
     proc = None
     watchdog = None
     timed_out = threading.Event()
     tool_calls = 0
 
     try:
+        if _quota_exhausted.is_set():
+            return "usage_exhausted", 0
+
         proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -655,6 +706,9 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         )
 
         with _claude_lock:
+            if _quota_exhausted.is_set():
+                return "usage_exhausted", 0
+
             _claude_procs[worker_id] = proc
 
         def expire(process):
@@ -670,8 +724,15 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         watchdog.daemon = True
         watchdog.start()
 
-        proc.stdin.write(agent_prompt)
-        proc.stdin.close()
+        prompt_dispatched = True
+
+        try:
+            proc.stdin.write(agent_prompt)
+            proc.stdin.close()
+        except BrokenPipeError:
+            # A backend can exit before reading stdin. Still consume its
+            # diagnostic stream to distinguish quota exhaustion from errors.
+            pass
 
         text_parts: list[str] = []
         final_message = ""
@@ -688,6 +749,28 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                     msg = json.loads(line)
                     msg_type = msg.get("type")
 
+                    if backend.name == "codex" and msg_type in {"item.started", "item.completed"}:
+                        item = msg.get("item", {})
+
+                        if item.get("type") == "mcp_tool_call":
+                            submission_possible |= may_have_submitted(
+                                item.get("server", ""), item.get("tool", ""),
+                            )
+                        elif item.get("type") == "command_execution":
+                            submission_possible = True
+
+                    if is_usage_exhausted(backend.name, msg):
+                        if isinstance(msg.get("usage"), dict):
+                            record_usage(
+                                worker_id, normalize_usage(backend.name, msg["usage"]),
+                                msg.get("total_cost_usd") or 0.0,
+                            )
+
+                        local_quota = True
+                        _stop_for_quota(worker_id)
+                        lf.write("Token allowance exhausted.\n")
+                        break
+
                     if backend.name == "claude" and msg_type == "assistant":
                         for block in msg.get("message", {}).get("content", []):
                             bt = block.get("type")
@@ -697,6 +780,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 lf.write(block["text"] + "\n")
 
                             elif bt == "tool_use":
+                                raw_name = block.get("name", "")
+                                submission_possible |= (
+                                    may_have_submitted("playwright", raw_name.removeprefix("mcp__playwright__"))
+                                    if raw_name.startswith("mcp__playwright__") else True
+                                )
+
                                 name = (
                                     block.get("name", "")
                                     .replace("mcp__playwright__", "")
@@ -764,7 +853,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 last_action=desc,
                             )
 
-                            if tool_calls >= config.DEFAULTS["max_tool_calls"]:
+                            if not _quota_exhausted.is_set() and tool_calls >= config.DEFAULTS["max_tool_calls"]:
                                 add_event(
                                     f"[W{worker_id}] Tool-call limit reached"
                                 )
@@ -778,46 +867,53 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                     int((time.monotonic() - start) * 1000),
                                 )
 
-                    elif msg_type == "turn.completed":
-                        continue
+                    elif backend.name == "codex" and msg_type == "turn.completed":
+                        if isinstance(msg.get("usage"), dict):
+                            usage = normalize_usage("codex", msg["usage"])
+                            record_usage(worker_id, usage)
+                            lf.write(f"Usage: {usage.input_tokens:,} input, {usage.cached_input_tokens:,} cached, {usage.output_tokens:,} output\n")
 
-                    elif msg_type == "result":
-                        stats = {
-                            "input_tokens": msg.get("usage", {}).get("input_tokens", 0),
-                            "output_tokens": msg.get("usage", {}).get("output_tokens", 0),
-                            "cache_read": msg.get("usage", {}).get("cache_read_input_tokens", 0),
-                            "cache_create": msg.get("usage", {}).get("cache_creation_input_tokens", 0),
-                            "cost_usd": msg.get("total_cost_usd", 0),
-                            "turns": msg.get("num_turns", 0),
-                        }
-
+                    elif backend.name == "claude" and msg_type == "result":
+                        if isinstance(msg.get("usage"), dict) or msg.get("total_cost_usd"):
+                            usage = normalize_usage("claude", msg.get("usage") or {})
+                            record_usage(worker_id, usage, msg.get("total_cost_usd") or 0.0)
+                            lf.write(f"Usage: {usage.input_tokens:,} input, {usage.cached_input_tokens:,} cached, {usage.output_tokens:,} output\n")
                         final_message = msg.get("result") or ""
                         text_parts.append(final_message)
 
                 except json.JSONDecodeError:
-                    text_parts.append(line)
                     lf.write(line + "\n")
 
-        proc.wait(
-            timeout=max(
-                0,
-                config.DEFAULTS["apply_timeout"] - (time.monotonic() - start),
+                    if is_usage_exhausted_line(line):
+                        local_quota = True
+                        _stop_for_quota(worker_id)
+                        break
+
+                    text_parts.append(line)
+
+        if not _quota_exhausted.is_set():
+            proc.wait(
+                timeout=max(
+                    0,
+                    config.DEFAULTS["apply_timeout"] - (time.monotonic() - start),
+                )
             )
-        )
 
         watchdog.cancel()
         watchdog.join()
 
-        if timed_out.is_set():
+        if timed_out.is_set() and not _quota_exhausted.is_set():
             raise subprocess.TimeoutExpired(
                 cmd,
                 config.DEFAULTS["apply_timeout"],
             )
 
-        returncode = proc.returncode
-        proc = None
+        returncode = proc.poll()
 
-        if returncode and returncode < 0:
+        if returncode is not None:
+            proc = None
+
+        if returncode and returncode < 0 and not _quota_exhausted.is_set():
             record_agent_reflection("", "skipped", dry_run=dry_run)
 
             return "skipped", int((time.monotonic() - start) * 1000)
@@ -840,16 +936,6 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
         elapsed = int(time.monotonic() - start)
         duration_ms = int((time.monotonic() - start) * 1000)
-
-        if stats:
-            cost = stats.get("cost_usd", 0)
-            ws = get_state(worker_id)
-            prev_cost = ws.total_cost if ws else 0.0
-
-            update_state(
-                worker_id,
-                total_cost=prev_cost + cost,
-            )
 
         matches = re.findall(
             r"(?m)^RESULT:"
@@ -880,6 +966,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
             return result, duration_ms
 
+        if _quota_exhausted.is_set():
+            uncertain = submission_possible or (prompt_dispatched and not local_quota)
+            result = "usage_exhausted:submission_uncertain" if uncertain else "usage_exhausted"
+
+            return result, duration_ms
+
         update_state(
             worker_id,
             status="failed",
@@ -891,6 +983,12 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
     except Exception as e:
         duration_ms = int((time.monotonic() - start) * 1000)
+
+        if _quota_exhausted.is_set():
+            uncertain = submission_possible or (prompt_dispatched and not local_quota)
+            result = "usage_exhausted:submission_uncertain" if uncertain else "usage_exhausted"
+
+            return result, duration_ms
 
         if timed_out.is_set() or isinstance(e, subprocess.TimeoutExpired):
             add_event(f"[W{worker_id}] Execution timeout")
@@ -1081,6 +1179,10 @@ def worker_loop(
 
         empty_polls = 0
 
+        if _quota_exhausted.is_set():
+            release_quota_job(job)
+            break
+
         chrome_proc = None
         try:
             add_event(f"[W{worker_id}] Launching Chrome...")
@@ -1102,6 +1204,16 @@ def worker_loop(
 
             elif not dry_run and result == "dry_run":
                 result = "needs_review:invalid_result"
+
+            if result.startswith("usage_exhausted"):
+                uncertain = result.endswith(":submission_uncertain")
+                release_quota_job(job, submission_uncertain=uncertain)
+
+                if uncertain:
+                    record_application_result(worker_id, job["url"], status="needs_review")
+                    add_event(f"[W{worker_id}] Submission uncertain — review required")
+
+                break
 
             if result == "skipped":
                 release_lock(job["url"])
@@ -1167,6 +1279,10 @@ def worker_loop(
             continue
 
         except ChromeStartupError as e:
+            if _quota_exhausted.is_set():
+                release_quota_job(job)
+                break
+
             release_lock(job["url"])
 
             logger.exception("Worker %d browser startup failed", worker_id)
@@ -1202,7 +1318,7 @@ def worker_loop(
         if target_url:
             break
 
-    update_state(worker_id, status="done", last_action="finished")
+    update_state(worker_id, status="done", last_action="token exhausted" if _quota_exhausted.is_set() else "finished")
     return applied, failed
 
 
@@ -1261,6 +1377,7 @@ def main(limit: int | None = None, target_url: str | None = None,
     global POLL_INTERVAL
     POLL_INTERVAL = poll_interval
     _stop_event.clear()
+    _quota_exhausted.clear()
 
     config.ensure_dirs()
 
@@ -1278,7 +1395,7 @@ def main(limit: int | None = None, target_url: str | None = None,
             raise ValueError("limit must be positive")
         workers = min(workers, limit)
 
-    reset_dashboard()
+    reset_dashboard(model=model)
 
     # Initialize dashboard for all workers
     for i in range(workers):
@@ -1382,11 +1499,13 @@ def main(limit: int | None = None, target_url: str | None = None,
             live.refresh()
 
         totals = get_totals()
-        console.print(
-            f"\n[bold]Done: {total_applied} applied, {total_failed} failed "
-            f"(${totals['cost']:.3f})[/bold]"
-        )
+        cost = f" (${totals['cost']:.3f})" if totals["cost"] else ""
+        console.print(f"\n[bold]Done: {total_applied} applied, {total_failed} failed{cost}[/bold]")
         console.print(f"Logs: {run_log_dir}")
+
+        if _quota_exhausted.is_set():
+            console.print("[bold red]TOKEN EXHAUSTED — application pipeline stopped.[/bold red]")
+            raise SystemExit(75)
 
     except KeyboardInterrupt:
         pass

@@ -17,6 +17,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from applypilot.apply.usage import TokenUsage
+
 logger = logging.getLogger(__name__)
 
 
@@ -36,6 +38,10 @@ class WorkerState:
     jobs_failed: int = 0
     jobs_done: int = 0
     total_cost: float = 0.0
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    usage_reports: int = 0
     log_file: Path | None = None
     application_results: dict[str, str] = field(default_factory=dict)
 
@@ -44,6 +50,7 @@ class WorkerState:
 _worker_states: dict[int, WorkerState] = {}
 _application_results: dict[str, str] = {}
 _events: list[str] = []
+_model = ""
 _lock = threading.Lock()
 MAX_EVENTS = 8
 
@@ -107,8 +114,23 @@ def record_application_result(
             _application_results[url] = status
 
 
-def reset_dashboard() -> None:
+def record_usage(worker_id: int, usage: TokenUsage, cost: float = 0.0) -> None:
     with _lock:
+        state = _worker_states.get(worker_id)
+
+        if state is not None:
+            state.input_tokens += usage.input_tokens
+            state.cached_input_tokens += usage.cached_input_tokens
+            state.output_tokens += usage.output_tokens
+            state.usage_reports += 1
+            state.total_cost += cost
+
+
+def reset_dashboard(model: str = "") -> None:
+    global _model
+
+    with _lock:
+        _model = model
         _worker_states.clear()
         _application_results.clear()
         _events.clear()
@@ -144,7 +166,6 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
     table.add_column("Processed", width=9, justify="right")
     table.add_column("OK", width=4, justify="right", style="green")
     table.add_column("Fail Att.", width=9, justify="right", style="red")
-    table.add_column("Cost", width=8, justify="right")
 
     with _lock:
         states = [
@@ -154,7 +175,6 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
         application_results = _application_results.copy()
 
     total_failed = 0
-    total_cost = 0.0
 
     for s in states:
         elapsed = ""
@@ -177,11 +197,9 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
             str(len(s.application_results)),
             str(sum(v == "applied" for v in s.application_results.values())),
             str(s.jobs_failed),
-            f"${s.total_cost:.3f}" if s.total_cost else "",
         )
 
         total_failed += s.jobs_failed
-        total_cost += s.total_cost
 
     total_apps = len(application_results)
     total_applied = sum(v == "applied" for v in application_results.values())
@@ -192,7 +210,6 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
         str(total_apps),
         str(total_applied),
         str(total_failed),
-        f"${total_cost:.3f}",
         style="bold",
     )
 
@@ -251,9 +268,36 @@ def render_summary(*, dry_run: bool = False) -> Table:
     return table
 
 
+def render_usage() -> Table:
+    totals = get_totals()
+    table = Table(title="Token Usage", expand=False, show_header=False)
+    table.add_column("Metric", min_width=18)
+    table.add_column("Value", min_width=13, justify="right")
+    table.add_row("Model", Text(_model or "—"))
+
+    for label, key in (
+        ("Input tokens", "input_tokens"),
+        ("Cached input", "cached_input_tokens"),
+        ("Uncached input", "uncached_input_tokens"),
+        ("Output tokens", "output_tokens"),
+    ):
+        table.add_row(label, f"{totals[key]:,}" if totals["usage_reports"] else "—")
+
+    rate = f"{totals['cache_hit_rate']:.1%}" if totals["input_tokens"] else "—"
+    table.add_row("Cache hit rate", rate)
+
+    if totals["cost"]:
+        table.add_row("Reported cost", f"${totals['cost']:.3f}")
+
+    return table
+
+
 def render_full(*, dry_run: bool = False) -> Group:
     table = render_dashboard(dry_run=dry_run)
-    summary = Align.right(render_summary(dry_run=dry_run))
+    summary = Table.grid(expand=True, padding=0)
+    summary.add_column(ratio=1, vertical="top")
+    summary.add_column(ratio=1, vertical="top")
+    summary.add_row(Align.left(render_usage()), Align.right(render_summary(dry_run=dry_run)))
 
     with _lock:
         event_lines = list(_events)
@@ -274,10 +318,25 @@ def get_totals() -> dict[str, int | float]:
     """Compute aggregate totals across all workers.
 
     Returns:
-        Dict with keys: applied, failed, cost.
+        Application totals, reported cost and aggregate token usage.
     """
     with _lock:
         applied = sum(s.jobs_applied for s in _worker_states.values())
         failed = sum(s.jobs_failed for s in _worker_states.values())
         cost = sum(s.total_cost for s in _worker_states.values())
-    return {"applied": applied, "failed": failed, "cost": cost}
+        reports = sum(s.usage_reports for s in _worker_states.values())
+        usage = TokenUsage(
+            sum(s.input_tokens for s in _worker_states.values()),
+            sum(s.cached_input_tokens for s in _worker_states.values()),
+            sum(s.output_tokens for s in _worker_states.values()),
+        )
+
+    return {
+        "applied": applied, "failed": failed, "cost": cost,
+        "usage_reports": reports,
+        "input_tokens": usage.input_tokens,
+        "cached_input_tokens": usage.cached_input_tokens,
+        "uncached_input_tokens": usage.uncached_input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cache_hit_rate": usage.cache_hit_rate,
+    }
