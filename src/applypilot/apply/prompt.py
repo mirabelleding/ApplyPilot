@@ -284,23 +284,35 @@ form has loaded. Complete any required authentication first.
 1. Inspect the current browser_snapshot for Simplify controls.
    Recognize labels including "Autofill", "Apply with Autofill",
    "Autofill This Page" and "Continue Application".
-   Confirm that the controls belong to Simplify and distinguish
-   posting-level controls from application-page controls.
+
+   Confirm ownership through surrounding Simplify branding or
+   other identifiable extension UI. An autofill label alone
+   does not establish that a control belongs to Simplify.
+   Do not activate employer-native autofill controls.
 
 2. Once activated, Simplify may automatically initiate autofill
    on subsequent application pages. If autofill is already
    processing or has completed, do not activate it again.
 
-3. If autofill has not started and an enabled activation control
-   is available, use browser_click with its accessible reference.
+3. If an enabled Simplify activation control is semantically
+   accessible, activate it using browser_click.
 
-4. If Simplify's state cannot be determined semantically:
-   - Allow 3 seconds for initialization and refresh the snapshot.
-   - If still inconclusive, capture one fresh browser_take_screenshot
-     with fullPage=false.
-   - If an enabled activation control is visible, use
-     browser_mouse_click_xy when no accessible reference exists.
-   - Otherwise proceed with native form completion.
+4. If no Simplify control or autofill status is found in the
+   current snapshot:
+   - Wait 3 seconds for extension initialization.
+   - Refresh the accessibility snapshot.
+   - If Simplify remains undetected, MUST capture a fresh
+     browser_take_screenshot with fullPage=false.
+   - Visually inspect the entire viewport for the Simplify sidebar.
+   - If an enabled autofill control is visible but not semantically
+     accessible, use browser_mouse_click_xy.
+   - Only proceed with native completion if visual inspection
+     also confirms that autofill is unavailable.
+
+- UNAVAILABLE: no usable Simplify autofill control was found
+  after semantic inspection and mandatory visual fallback.
+  This status requires a screenshot of the current application
+  page when semantic detection has failed.
 
 5. After activation, wait 5 seconds using browser_wait_for and
    refresh the form using browser_snapshot. If autofill is still
