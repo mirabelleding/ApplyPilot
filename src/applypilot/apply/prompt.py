@@ -266,13 +266,40 @@ ordinary permitted form completion. Do not install extensions or use
 private extension interfaces. Use only autofill, not tailoring, paid
 services, referrals or submission functionality.
 
+PRIOR APPLICATION DETECTION
+
+- Inspect the rendered job posting for Simplify Copilot's application
+  history notification before opening the application form.
+- Reuse an existing screenshot where available; otherwise inspect
+  the rendered viewport once.
+- If Simplify explicitly indicates that the applicant has already
+  applied to the current position, terminate the workflow with
+  RESULT:EXCLUDED:already_applied (simplify).
+- Confirm that the notification corresponds to the current position,
+  not another vacancy at the same employer.
+- Do not activate autofill or attempt duplicate submission.
+- Log SIMPLIFY:SKIPPED - Previously submitted application detected.
+- If no notification is present, proceed normally.
+
 On each application page containing new applicant fields:
 
 1. Before filling any applicant fields, allow the form and installed
-   extensions to initialize. MUST call browser_take_screenshot with
-   fullPage=false and inspect the current rendered viewport for the
-   Simplify Copilot "Autofill This Page" button. An accessibility
-   snapshot alone cannot establish that Simplify is unavailable.
+   extensions to initialize.
+
+   - Capture a fresh browser_take_screenshot with fullPage=false
+     after the application form has loaded.
+   - Inspect the entire visible Simplify sidebar, particularly the
+     prominent "Autofill This Page" button, typically located below
+     the job information and above the Resume section.
+   - Do not rely on accessibility snapshots or screenshots captured
+     before navigating to the current application page.
+   - If the Simplify sidebar is visible but the autofill button
+     cannot be located, wait 3 seconds and capture one fresh
+     screenshot before declaring autofill unavailable.
+   - If the button is visible but absent from the accessibility
+     snapshot, use coordinate-based interaction.
+   - Report UNAVAILABLE only after the required visual inspection
+     confirms that no supported autofill control is present.
 2. When Simplify activation is supported and authorized and the button
    is visible, activate it before entering any application data:
    - Use browser_click if an accessible button reference exists.
@@ -299,13 +326,16 @@ On each application page containing new applicant fields:
    - UNCONFIRMED: activation attempted but its effect cannot be verified.
    - UNAVAILABLE: no supported autofill control was available after the
      required inspection.
-   - SKIPPED: activation was not supported or authorized.
+   - SKIPPED: activation was not supported, authorized or necessary,
+  including previously submitted applications.
    A successful browser click alone does not establish autofill success.
    Use existing observations only; do not add browser calls, re-audit
    fields, or include applicant data solely for this log. If intermediate
    messages cannot be emitted, include the outcome lines before REFLECTION
-   in the final response. If no applicant form was reached, report
-   SIMPLIFY:NOT_REACHED - <reason> before REFLECTION instead.
+   in the final response.
+   If no applicant form was reached and no Simplify outcome has
+  already been reported, emit SIMPLIFY:NOT_REACHED - <reason>
+  before REFLECTION.
 
 After the autofill stage, proceed directly to FORM COMPLETION POLICY
 using the latest snapshot, even if autofill was unavailable or unsuccessful.
