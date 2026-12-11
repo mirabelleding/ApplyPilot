@@ -15,6 +15,7 @@ def build_server(cdp_port: int) -> MCPServer:
     @server.tool()
     def autofill(page_url: str) -> dict:
         """Autofill the already-open application page. Never advance or submit."""
+
         return simplify_autofill(cdp_port, page_url)
 
     return server

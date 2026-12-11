@@ -74,6 +74,7 @@ def update_state(worker_id: int = 0, **kwargs) -> None:
     """
     with _lock:
         state = _worker_states.get(worker_id)
+
         if state is not None:
             for key, value in kwargs.items():
                 setattr(state, key, value)
@@ -94,6 +95,7 @@ def add_event(msg: str) -> None:
     ts = datetime.now().strftime("%H:%M:%S")
     with _lock:
         _events.append(f"[dim]{ts}[/dim] {msg}")
+
         if len(_events) > MAX_EVENTS:
             _events.pop(0)
 
@@ -178,6 +180,7 @@ def render_dashboard(*, dry_run: bool = False) -> Table:
 
     for s in states:
         elapsed = ""
+
         if s.start_time and s.status == "applying":
             elapsed = f"{int(time.time() - s.start_time)}s"
 
@@ -281,7 +284,10 @@ def render_usage() -> Table:
         ("Uncached input", "uncached_input_tokens"),
         ("Output tokens", "output_tokens"),
     ):
-        table.add_row(label, f"{totals[key]:,}" if totals["usage_reports"] else "—")
+        table.add_row(
+            label,
+            f"{totals[key]:,}" if totals["usage_reports"] else "—",
+        )
 
     rate = f"{totals['cache_hit_rate']:.1%}" if totals["input_tokens"] else "—"
     table.add_row("Cache hit rate", rate)
@@ -297,7 +303,10 @@ def render_full(*, dry_run: bool = False) -> Group:
     summary = Table.grid(expand=True, padding=0)
     summary.add_column(ratio=1, vertical="top")
     summary.add_column(ratio=1, vertical="top")
-    summary.add_row(Align.left(render_usage()), Align.right(render_summary(dry_run=dry_run)))
+    summary.add_row(
+        Align.left(render_usage()),
+        Align.right(render_summary(dry_run=dry_run)),
+    )
 
     with _lock:
         event_lines = list(_events)
@@ -309,6 +318,7 @@ def render_full(*, dry_run: bool = False) -> Group:
             border_style="dim",
             height=min(MAX_EVENTS + 2, len(event_lines) + 2),
         )
+
         return Group(table, summary, events_panel)
 
     return Group(table, summary)
@@ -332,7 +342,9 @@ def get_totals() -> dict[str, int | float]:
         )
 
     return {
-        "applied": applied, "failed": failed, "cost": cost,
+        "applied": applied,
+        "failed": failed,
+        "cost": cost,
         "usage_reports": reports,
         "input_tokens": usage.input_tokens,
         "cached_input_tokens": usage.cached_input_tokens,

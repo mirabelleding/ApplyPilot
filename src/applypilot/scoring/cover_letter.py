@@ -38,14 +38,22 @@ def _build_cover_letter_prompt(profile: dict) -> str:
     resume_facts = profile.get("resume_facts", {})
 
     # Preferred name for the sign-off (falls back to full name)
-    sign_off_name = personal.get("preferred_name") or personal.get("full_name", "")
+    sign_off_name = (
+        personal.get("preferred_name")
+        or personal.get("full_name", "")
+    )
 
     # Flatten all allowed skills
     all_skills: list[str] = []
+
     for items in boundary.values():
         if isinstance(items, list):
             all_skills.extend(items)
-    skills_str = ", ".join(all_skills) if all_skills else "the tools listed in the resume"
+    skills_str = (
+        ", ".join(all_skills)
+        if all_skills
+        else "the tools listed in the resume"
+    )
 
     # Real metrics from resume_facts
     real_metrics = resume_facts.get("real_metrics", [])
@@ -53,10 +61,12 @@ def _build_cover_letter_prompt(profile: dict) -> str:
 
     # Build achievement examples for the prompt
     projects_hint = ""
+
     if preserved_projects:
         projects_hint = f"\nKnown projects to reference: {', '.join(preserved_projects)}"
 
     metrics_hint = ""
+
     if real_metrics:
         metrics_hint = f"\nReal metrics to use: {', '.join(real_metrics)}"
 
@@ -110,8 +120,10 @@ def _strip_preamble(text: str) -> str:
     before the first occurrence of "Dear" so the validator's start-check passes.
     """
     dear_idx = text.lower().find("dear")
+
     if dear_idx > 0:
         return text[dear_idx:]
+
     return text
 
 
@@ -151,6 +163,7 @@ def generate_cover_letter(
     for attempt in range(max_retries + 1):
         # Fresh conversation every attempt
         prompt = cl_prompt_base
+
         if avoid_notes:
             prompt += "\n\n## AVOID THESE ISSUES:\n" + "\n".join(
                 f"- {n}" for n in avoid_notes[-5:]
@@ -170,6 +183,7 @@ def generate_cover_letter(
         letter = _strip_preamble(letter)  # remove any "Here is the letter:" prefix
 
         validation = validate_cover_letter(letter, mode=validation_mode)
+
         if validation["passed"]:
             return letter
 
@@ -216,6 +230,7 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
 
     if not jobs:
         log.info("No jobs needing cover letters (score >= %d).", min_score)
+
         return {"generated": 0, "errors": 0, "elapsed": 0.0}
 
     # Convert rows to dicts
@@ -234,6 +249,7 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
     error_count = 0
 
     from hashlib import sha256
+
     for job in jobs:
         if not is_current_work_item(conn, job["url"]):
             continue
@@ -243,8 +259,18 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
                                           validation_mode=validation_mode)
 
             # Build safe filename prefix
-            safe_title = re.sub(r"[^\w\s-]", "", job["title"])[:50].strip().replace(" ", "_")
-            safe_site = re.sub(r"[^\w\s-]", "", job["site"])[:20].strip().replace(" ", "_")
+            safe_title = (
+                re
+                .sub(r"[^\w\s-]", "", job["title"])[:50]
+                .strip()
+                .replace(" ", "_")
+            )
+            safe_site = (
+                re
+                .sub(r"[^\w\s-]", "", job["site"])[:20]
+                .strip()
+                .replace(" ", "_")
+            )
             suffix = sha256(job["url"].encode()).hexdigest()[:12]
             prefix = f"{safe_site}_{safe_title}_{suffix}"
 
@@ -257,7 +283,11 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
                 from applypilot.scoring.pdf import convert_to_pdf
                 pdf_path = str(convert_to_pdf(cl_path))
             except Exception:
-                log.debug("PDF generation failed for %s", cl_path, exc_info=True)
+                log.debug(
+                    "PDF generation failed for %s",
+                    cl_path,
+                    exc_info=True,
+                )
 
             result = {
                 "url": job["url"],
@@ -276,16 +306,26 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
             )
         except Exception as e:
             result = {
-                "url": job["url"], "title": job["title"], "site": job["site"],
-                "path": None, "pdf_path": None, "error": str(e),
+                "url": job["url"],
+                "title": job["title"],
+                "site": job["site"],
+                "path": None,
+                "pdf_path": None,
+                "error": str(e),
             }
             error_count += 1
             results.append(result)
-            log.error("%d/%d [ERROR] %s -- %s", completed, len(jobs), job["title"][:40], e)
+            log.error(
+                "%d/%d [ERROR] %s -- %s",
+                completed,
+                len(jobs),
+                job["title"][:40], e,
+            )
 
     # Persist to DB: increment attempt counter for ALL, save path only for successes
     now = datetime.now(timezone.utc).isoformat()
     saved = 0
+
     for r in results:
         if r.get("path"):
             conn.execute(
@@ -294,6 +334,7 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
                 (r["path"], now, r["url"]),
             )
             saved += 1
+
         else:
             conn.execute(
                 "UPDATE jobs SET cover_attempts=COALESCE(cover_attempts,0)+1 WHERE url=?",
@@ -302,7 +343,10 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
     conn.commit()
 
     elapsed = time.time() - t0
-    log.info("Cover letters done in %.1fs: %d generated, %d errors", elapsed, saved, error_count)
+    log.info(
+        "Cover letters done in %.1fs: %d generated, %d errors",
+        elapsed, saved, error_count,
+    )
 
     return {
         "generated": saved,

@@ -26,8 +26,10 @@ log = logging.getLogger(__name__)
 def parse_proxy(proxy_str: str) -> dict:
     """Parse host:port:user:pass into components."""
     parts = proxy_str.split(":")
+
     if len(parts) == 4:
         host, port, user, passwd = parts
+
         return {
             "host": host,
             "port": port,
@@ -40,8 +42,10 @@ def parse_proxy(proxy_str: str) -> dict:
                 "password": passwd,
             },
         }
+
     elif len(parts) == 2:
         host, port = parts
+
         return {
             "host": host,
             "port": port,
@@ -50,6 +54,7 @@ def parse_proxy(proxy_str: str) -> dict:
             "jobspy": f"{host}:{port}",
             "playwright": {"server": f"http://{host}:{port}"},
         }
+
     else:
         raise ValueError(
             f"Proxy format not recognized: {proxy_str}. "
@@ -59,18 +64,35 @@ def parse_proxy(proxy_str: str) -> dict:
 
 # -- Retry wrapper -----------------------------------------------------------
 
-def _scrape_with_retry(kwargs: dict, max_retries: int = 2, backoff: float = 5.0):
+def _scrape_with_retry(
+    kwargs: dict,
+    max_retries: int = 2,
+    backoff: float = 5.0,
+):
     """Call scrape_jobs with retry on transient failures."""
+
     for attempt in range(max_retries + 1):
         try:
             return scrape_jobs(**kwargs)
         except Exception as e:
             err = str(e).lower()
-            transient = any(k in err for k in ("timeout", "429", "proxy", "connection", "reset", "refused"))
+            transient = any(
+                k in err
+                for k in (
+                    "timeout", "429", "proxy", "connection", "reset",
+                    "refused",
+                )
+            )
+
             if transient and attempt < max_retries:
                 wait = backoff * (attempt + 1)
-                log.warning("Retry %d/%d in %.0fs: %s", attempt + 1, max_retries, wait, e)
+                log.warning(
+                    "Retry %d/%d in %.0fs: %s",
+                    attempt + 1,
+                    max_retries, wait, e,
+                )
                 time.sleep(wait)
+
             else:
                 raise
 
@@ -84,15 +106,21 @@ def _load_location_config(search_cfg: dict) -> tuple[list[str], list[str]]:
     """
     accept = search_cfg.get("location_accept", [])
     reject = search_cfg.get("location_reject_non_remote", [])
+
     return accept, reject
 
 
-def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> bool:
+def _location_ok(
+    location: str | None,
+    accept: list[str],
+    reject: list[str],
+) -> bool:
     """Check if a job location passes the user's location filter.
 
     Remote jobs are always accepted. Non-remote jobs must match an accept
     pattern and not match a reject pattern.
     """
+
     if not location:
         return True  # unknown location -- keep it, let scorer decide
 
@@ -120,9 +148,15 @@ def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> 
 
 def _jobspy_location(row) -> str | None:
     location = row.get("location")
-    location = None if str(location).casefold() in ("none", "nan", "<na>", "") else str(location)
+    location = (
+        None
+        if str(location).casefold() in ("none", "nan", "<na>", "")
+        else str(location)
+    )
+
     if str(row.get("is_remote", False)).casefold() in ("true", "1", "1.0"):
         return f"{location} (Remote)" if location else "Remote"
+
     return location
 
 
@@ -132,19 +166,34 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
     now = datetime.now(timezone.utc).isoformat()
     new = 0
     existing = 0
-    search_cfg = config.load_search_config() if search_cfg is None else search_cfg
+    search_cfg = (
+        config.load_search_config()
+        if search_cfg is None
+        else search_cfg
+    )
     exclude_titles = search_cfg.get("exclude_titles", [])
 
     for _, row in df.iterrows():
         url = str(row.get("job_url", ""))
+
         if not url or url == "nan":
             continue
 
-        title = str(row.get("title", "")) if str(row.get("title", "")) != "nan" else None
+        title = (
+            str(row.get("title", ""))
+            if str(row.get("title", "")) != "nan"
+            else None
+        )
+
         if config.title_excluded(title, exclude_titles):
             continue
-        company = str(row.get("company", "")) if str(row.get("company", "")) != "nan" else None
+        company = (
+            str(row.get("company", ""))
+            if str(row.get("company", "")) != "nan"
+            else None
+        )
         location_str = _jobspy_location(row)
+
         if not remote_allowed(location_str, search_cfg):
             continue
 
@@ -152,17 +201,32 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
         salary = None
         min_amt = row.get("min_amount")
         max_amt = row.get("max_amount")
-        interval = str(row.get("interval", "")) if str(row.get("interval", "")) != "nan" else ""
-        currency = str(row.get("currency", "")) if str(row.get("currency", "")) != "nan" else ""
+        interval = (
+            str(row.get("interval", ""))
+            if str(row.get("interval", "")) != "nan"
+            else ""
+        )
+        currency = (
+            str(row.get("currency", ""))
+            if str(row.get("currency", "")) != "nan"
+            else ""
+        )
+
         if min_amt and str(min_amt) != "nan":
             if max_amt and str(max_amt) != "nan":
                 salary = f"{currency}{int(float(min_amt)):,}-{currency}{int(float(max_amt)):,}"
+
             else:
                 salary = f"{currency}{int(float(min_amt)):,}"
+
             if interval:
                 salary += f"/{interval}"
 
-        description = str(row.get("description", "")) if str(row.get("description", "")) != "nan" else None
+        description = (
+            str(row.get("description", ""))
+            if str(row.get("description", "")) != "nan"
+            else None
+        )
         site_name = str(row.get("site", source_label))
         site_label = f"{site_name}"
 
@@ -171,12 +235,17 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
         # If JobSpy gave us a full description, promote it directly
         full_description = None
         detail_scraped_at = None
+
         if description and len(description) > 200:
             full_description = description
             detail_scraped_at = now
 
         # Extract apply URL if JobSpy provided it
-        apply_url = str(row.get("job_url_direct", "")) if str(row.get("job_url_direct", "")) != "nan" else None
+        apply_url = (
+            str(row.get("job_url_direct", ""))
+            if str(row.get("job_url_direct", "")) != "nan"
+            else None
+        )
 
         try:
             conn.execute(
@@ -191,6 +260,7 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
             existing += 1
 
     conn.commit()
+
     return new, existing
 
 
@@ -212,6 +282,7 @@ def _run_one_search(
     """Run a single search query and store results in DB."""
     s = search
     label = f"\"{s['query']}\" in {s['location']} {'(remote)' if s.get('remote') else ''}"
+
     if "tier" in s:
         label += f" [tier {s['tier']}]"
 
@@ -235,10 +306,13 @@ def _run_one_search(
             "country_indeed": defaults.get("country_indeed", "usa"),
             "verbose": 0,
         }
+
         if s.get("remote"):
             kwargs["is_remote"] = True
+
         if proxy_config:
             kwargs["proxies"] = [proxy_config["jobspy"]]
+
         if "linkedin" in other_sites:
             kwargs["linkedin_fetch_description"] = True
         try:
@@ -259,8 +333,10 @@ def _run_one_search(
             "description_format": "markdown",
             "verbose": 0,
         }
+
         if s.get("remote"):
             gd_kwargs["is_remote"] = True
+
         if proxy_config:
             gd_kwargs["proxies"] = [proxy_config["jobspy"]]
         try:
@@ -272,18 +348,40 @@ def _run_one_search(
 
     if not all_dfs:
         log.error("[%s]: all sites failed", label)
-        return {"new": 0, "existing": 0, "errors": 1, "failed": 1, "filtered": 0, "total": 0, "label": label}
+
+        return {
+            "new": 0,
+            "existing": 0,
+            "errors": 1,
+            "failed": 1,
+            "filtered": 0,
+            "total": 0,
+            "label": label,
+        }
 
     import warnings
 
     import pandas as pd
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", FutureWarning)
-        df = pd.concat(all_dfs, ignore_index=True) if len(all_dfs) > 1 else all_dfs[0]
+        df = (
+            pd.concat(all_dfs, ignore_index=True)
+            if len(all_dfs) > 1
+            else all_dfs[0]
+        )
 
     if len(df) == 0:
         log.info("[%s] 0 results", label)
-        return {"new": 0, "existing": 0, "errors": int(bool(failed_groups)), "failed": 0, "filtered": 0, "total": 0, "label": label}
+
+        return {
+            "new": 0,
+            "existing": 0,
+            "errors": int(bool(failed_groups)),
+            "failed": 0,
+            "filtered": 0,
+            "total": 0,
+            "label": label,
+        }
 
     # Filter by location before storing
     before = len(df)
@@ -294,14 +392,26 @@ def _run_one_search(
     filtered = before - len(df)
 
     conn = get_connection()
-    new, existing = store_jobspy_results(conn, df, s["query"], search_cfg=search_cfg)
+    new, existing = store_jobspy_results(
+        conn, df, s["query"],
+        search_cfg=search_cfg,
+    )
 
     msg = f"[{label}] {before} results -> {new} new, {existing} dupes"
+
     if filtered:
         msg += f", {filtered} filtered (location)"
     log.info(msg)
 
-    return {"new": new, "existing": existing, "errors": int(bool(failed_groups)), "failed": 0, "filtered": filtered, "total": before, "label": label}
+    return {
+        "new": new,
+        "existing": existing,
+        "errors": int(bool(failed_groups)),
+        "failed": 0,
+        "filtered": filtered,
+        "total": before,
+        "label": label,
+    }
 
 
 # -- Single query search -----------------------------------------------------
@@ -317,12 +427,17 @@ def search_jobs(
     country_indeed: str = "usa",
 ) -> dict:
     """Run a single job search via JobSpy and store results in DB."""
+
     if sites is None:
         sites = ["indeed", "linkedin", "zip_recruiter"]
 
     proxy_config = parse_proxy(proxy) if proxy else None
 
-    log.info("Search: \"%s\" in %s | sites=%s | remote=%s", query, location, sites, remote_only)
+    log.info(
+        "Search: \"%s\" in %s | sites=%s | remote=%s",
+        query, location, sites,
+        remote_only,
+    )
 
     kwargs = {
         "site_name": sites,
@@ -348,6 +463,7 @@ def search_jobs(
         df = scrape_jobs(**kwargs)
     except Exception as e:
         log.error("JobSpy search failed: %s", e)
+
         return {"error": str(e), "total": 0, "new": 0, "existing": 0}
 
     total = len(df)
@@ -358,6 +474,7 @@ def search_jobs(
 
     if "site" in df.columns:
         site_counts = df["site"].value_counts()
+
         for site, count in site_counts.items():
             log.info("  %s: %d", site, count)
 
@@ -385,6 +502,7 @@ def _full_crawl(
     max_retries: int = 2,
 ) -> dict:
     """Run all search queries from search config across all locations."""
+
     if sites is None:
         sites = ["indeed", "linkedin", "zip_recruiter"]
 
@@ -397,13 +515,18 @@ def _full_crawl(
 
     if tiers:
         queries = [q for q in queries if q.get("tier") in tiers]
+
     if locations:
         locs = [loc for loc in locs if loc.get("label") in locations]
 
     searches = []
+
     for q in queries:
         for loc in locs:
-            if loc.get("remote", False) and not search_cfg.get("include_remote", True):
+            if (
+                loc.get("remote", False)
+                and not search_cfg.get("include_remote", True)
+            ):
                 continue
             searches.append({
                 "query": q["query"],
@@ -476,17 +599,32 @@ def run_discovery(cfg: dict | None = None) -> dict:
     Returns:
         Dict with stats: new, existing, errors, db_total, queries.
     """
+
     if cfg is None:
         cfg = config.load_search_config()
 
     if not cfg:
         log.warning("No search configuration found. Run `applypilot init` to create one.")
-        return {"new": 0, "existing": 0, "errors": 0, "db_total": 0, "queries": 0}
+
+        return {
+            "new": 0,
+            "existing": 0,
+            "errors": 0,
+            "db_total": 0,
+            "queries": 0,
+        }
 
     proxy = cfg.get("proxy")
     sites = cfg.get("sites")
+
     if sites == []:
-        return {"status": "skipped", "new": 0, "existing": 0, "errors": 0, "attempted": 0}
+        return {
+            "status": "skipped",
+            "new": 0,
+            "existing": 0,
+            "errors": 0,
+            "attempted": 0,
+        }
     results_per_site = cfg.get("defaults", {}).get("results_per_site", 100)
     hours_old = cfg.get("defaults", {}).get("hours_old", 72)
     tiers = cfg.get("tiers")

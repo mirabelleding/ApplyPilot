@@ -60,7 +60,10 @@ def _build_profile_summary(profile: dict) -> str:
 
     if aliases := profile.get("education_field_aliases"):
         lines.append("\nField-of-study taxonomy alternatives:")
-        lines.extend(f"{field}: {', '.join(values)}" for field, values in aliases.items())
+        lines.extend(
+            f"{field}: {', '.join(values)}"
+            for field, values in aliases.items()
+        )
 
     if instructions := profile.get("application_instructions"):
         lines.append("\nApplicant-specific application instructions:")
@@ -71,7 +74,10 @@ def _build_profile_summary(profile: dict) -> str:
 
 def _build_location_check(profile: dict, search_config: dict) -> str:
     location = search_config.get("location", {})
-    city = profile["personal"].get("city") or location.get("primary", "Unspecified")
+    city = (
+        profile["personal"].get("city")
+        or location.get("primary", "Unspecified")
+    )
     accepted = location.get("accept_patterns") or [city]
     preferences = profile.get("employment_preferences", {})
     employment_types = preferences.get("employment_types", ["permanent"])
@@ -395,7 +401,10 @@ AUTHORIZATION = """== AUTHORIZATION AND HUMAN VERIFICATION ==
 def _build_authentication(profile: dict) -> str:
     personal = profile["personal"]
     credentials = profile.get("portal_credentials", {})
-    blocked_sso = ", ".join(config.load_blocked_sso()) or "unsupported providers"
+    blocked_sso = (
+        ", ".join(config.load_blocked_sso())
+        or "unsupported providers"
+    )
 
     return f"""== PORTAL AUTHENTICATION ==
 
@@ -472,6 +481,7 @@ implicitly submits. When the application is ready without submission,
 finish with RESULT:DRY_RUN using the outcome and reflection protocol.
 If blocked earlier, report the actual blocker instead.
 """
+
     else:
         text += """
 NORMAL MODE: Submit only when permitted and authorized, after completing

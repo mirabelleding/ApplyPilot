@@ -40,15 +40,18 @@ def _detect_provider() -> tuple[str, str, str, str]:
 
     if provider == "codex":
         codex_bin = shutil.which("codex")
+
         if not codex_bin:
             raise RuntimeError(
                 "LLM_PROVIDER=codex is set, but the Codex CLI was not found on PATH."
             )
+
         return ("codex", codex_bin, model_override or "gpt-5.4-mini", "")
 
     if provider == "gemini":
         if not gemini_key:
             raise RuntimeError("LLM_PROVIDER=gemini is set, but GEMINI_API_KEY is missing.")
+
         return (
             "gemini",
             "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -59,6 +62,7 @@ def _detect_provider() -> tuple[str, str, str, str]:
     if provider == "openai":
         if not openai_key:
             raise RuntimeError("LLM_PROVIDER=openai is set, but OPENAI_API_KEY is missing.")
+
         return (
             "openai",
             "https://api.openai.com/v1",
@@ -69,6 +73,7 @@ def _detect_provider() -> tuple[str, str, str, str]:
     if provider == "local":
         if not local_url:
             raise RuntimeError("LLM_PROVIDER=local is set, but LLM_URL is missing.")
+
         return (
             "local",
             local_url.rstrip("/"),
@@ -162,10 +167,13 @@ class LLMClient:
         for msg in messages:
             role = msg["role"]
             text = msg.get("content", "")
+
             if role == "system":
                 system_parts.append({"text": text})
+
             elif role == "user":
                 contents.append({"role": "user", "parts": [{"text": text}]})
+
             elif role == "assistant":
                 # Gemini uses "model" instead of "assistant"
                 contents.append({"role": "model", "parts": [{"text": text}]})
@@ -177,6 +185,7 @@ class LLMClient:
                 "maxOutputTokens": max_tokens,
             },
         }
+
         if system_parts:
             payload["systemInstruction"] = {"parts": system_parts}
 
@@ -189,6 +198,7 @@ class LLMClient:
         )
         resp.raise_for_status()
         data = resp.json()
+
         return data["candidates"][0]["content"]["parts"][0]["text"]
 
     # -- OpenAI-compat API --------------------------------------------------
@@ -201,6 +211,7 @@ class LLMClient:
     ) -> str:
         """Call the OpenAI-compatible endpoint."""
         headers: dict[str, str] = {"Content-Type": "application/json"}
+
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
@@ -228,6 +239,7 @@ class LLMClient:
     def _handle_compat_response(resp: httpx.Response) -> str:
         resp.raise_for_status()
         data = resp.json()
+
         return data["choices"][0]["message"]["content"]
 
     # -- public API ---------------------------------------------------------
@@ -239,18 +251,28 @@ class LLMClient:
         max_tokens: int = 4096,
     ) -> str:
         """Send a chat completion request and return the assistant message text."""
+
         # Qwen3 optimization: prepend /no_think to skip chain-of-thought
         # reasoning, saving tokens on structured extraction tasks.
         if "qwen" in self.model.lower() and messages:
             first = messages[0]
-            if first.get("role") == "user" and not first["content"].startswith("/no_think"):
-                messages = [{"role": first["role"], "content": f"/no_think\n{first['content']}"}] + messages[1:]
+
+            if (
+                first.get("role") == "user"
+                and not first["content"].startswith("/no_think")
+            ):
+                messages = [{
+                    "role": first["role"],
+                    "content": f"/no_think\n{first['content']}",
+                }] + messages[1:]
 
         for attempt in range(_MAX_RETRIES):
             try:
                 # Route to native Gemini if we've already confirmed it's needed
                 if self._use_native_gemini:
-                    return self._chat_native_gemini(messages, temperature, max_tokens)
+                    return self._chat_native_gemini(
+                        messages, temperature, max_tokens,
+                    )
 
                 return self._chat_compat(messages, temperature, max_tokens)
 
@@ -265,7 +287,9 @@ class LLMClient:
                 self._use_native_gemini = True
                 # Retry immediately with native — don't count as a rate-limit wait
                 try:
-                    return self._chat_native_gemini(messages, temperature, max_tokens)
+                    return self._chat_native_gemini(
+                        messages, temperature, max_tokens,
+                    )
                 except httpx.HTTPStatusError as native_exc:
                     raise RuntimeError(
                         f"Both Gemini endpoints failed. Compat: 403 Forbidden. "
@@ -275,17 +299,23 @@ class LLMClient:
 
             except httpx.HTTPStatusError as exc:
                 resp = exc.response
-                if resp.status_code in (429, 503) and attempt < _MAX_RETRIES - 1:
+
+                if (
+                    resp.status_code in (429, 503)
+                    and attempt < _MAX_RETRIES - 1
+                ):
                     # Respect Retry-After header if provided (Gemini sends this).
                     retry_after = (
                         resp.headers.get("Retry-After")
                         or resp.headers.get("X-RateLimit-Reset-Requests")
                     )
+
                     if retry_after:
                         try:
                             wait = float(retry_after)
                         except (ValueError, TypeError):
                             wait = _RATE_LIMIT_BASE_WAIT * (2 ** attempt)
+
                     else:
                         wait = min(_RATE_LIMIT_BASE_WAIT * (2 ** attempt), 60)
 
@@ -314,6 +344,7 @@ class LLMClient:
 
     def ask(self, prompt: str, **kwargs) -> str:
         """Convenience: single user prompt -> assistant response."""
+
         return self.chat([{"role": "user", "content": prompt}], **kwargs)
 
     def close(self) -> None:
@@ -330,6 +361,7 @@ class CodexLLMClient:
         from applypilot.config import codex_login_status
 
         ok, detail = codex_login_status()
+
         if not ok:
             raise RuntimeError(
                 "Codex provider selected, but Codex is not logged in. "
@@ -339,21 +371,26 @@ class CodexLLMClient:
     @staticmethod
     def _messages_to_prompt(messages: list[dict]) -> str:
         blocks: list[str] = []
+
         for message in messages:
             role = str(message.get("role", "user")).upper()
             content = str(message.get("content", "")).strip()
+
             if not content:
                 continue
             blocks.append(f"{role}:\n{content}")
         blocks.append("ASSISTANT:")
+
         return "\n\n".join(blocks).strip() + "\n"
 
     @staticmethod
     def _extract_jsonl_message(stdout: str) -> str:
         """Best-effort extraction of the last assistant message from JSONL."""
         last_text = ""
+
         for line in stdout.splitlines():
             line = line.strip()
+
             if not line:
                 continue
             try:
@@ -362,13 +399,16 @@ class CodexLLMClient:
                 continue
 
             item = event.get("item") if isinstance(event, dict) else None
+
             if not isinstance(item, dict):
                 continue
 
             if item.get("type") in {"agent_message", "message"}:
                 text = item.get("text") or item.get("content") or ""
+
                 if isinstance(text, str) and text.strip():
                     last_text = text.strip()
+
         return last_text
 
     def chat(
@@ -381,7 +421,10 @@ class CodexLLMClient:
         del temperature, max_tokens
 
         prompt = self._messages_to_prompt(messages)
-        fd, last_message = tempfile.mkstemp(prefix="applypilot-codex-", suffix=".txt")
+        fd, last_message = tempfile.mkstemp(
+            prefix="applypilot-codex-",
+            suffix=".txt",
+        )
         os.close(fd)
         last_message_path = Path(last_message)
 
@@ -413,14 +456,17 @@ class CodexLLMClient:
 
             if last_message_path.exists():
                 last_message = last_message_path.read_text(encoding="utf-8").strip()
+
                 if last_message and proc.returncode == 0:
                     return last_message
 
             fallback = self._extract_jsonl_message(proc.stdout or "")
+
             if fallback and proc.returncode == 0:
                 return fallback
 
             detail = (proc.stderr or proc.stdout or "").strip()
+
             if not detail:
                 detail = "Codex returned no assistant message."
             raise RuntimeError(
@@ -434,6 +480,7 @@ class CodexLLMClient:
 
     def ask(self, prompt: str, **kwargs) -> str:
         """Convenience: single user prompt -> assistant response."""
+
         return self.chat([{"role": "user", "content": prompt}], **kwargs)
 
     def close(self) -> None:
@@ -457,11 +504,15 @@ _instance: LLMClient | CodexLLMClient | None = None
 def get_client() -> LLMClient | CodexLLMClient:
     """Return (or create) the module-level LLMClient singleton."""
     global _instance
+
     if _instance is None:
         provider, base_url, model, api_key = _detect_provider()
         log.info("LLM provider: %s  model: %s", provider, model)
+
         if provider == "codex":
             _instance = CodexLLMClient(model)
+
         else:
             _instance = LLMClient(base_url, model, api_key)
+
     return _instance

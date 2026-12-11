@@ -27,6 +27,7 @@ GMAIL_TOKEN_PATH = GMAIL_DIR / "token.json"
 def load_env():
     """Load environment variables from ~/.applypilot/.env if it exists."""
     from dotenv import load_dotenv
+
     if ENV_PATH.exists():
         load_dotenv(ENV_PATH)
     # Also try CWD .env as fallback
@@ -42,7 +43,12 @@ if _tailor_resume not in {"true", "false"}:
 
 TAILOR_RESUME = _tailor_resume == "true"
 
-_simplify_enabled = os.getenv("APPLYPILOT_SIMPLIFY_ENABLED", "false").strip().lower()
+_simplify_enabled = (
+    os
+    .getenv("APPLYPILOT_SIMPLIFY_ENABLED", "false")
+    .strip()
+    .lower()
+)
 
 if _simplify_enabled not in {"true", "false"}:
     raise ValueError("APPLYPILOT_SIMPLIFY_ENABLED must be true or false")
@@ -70,6 +76,7 @@ def get_chrome_path() -> str:
     Override with CHROME_PATH environment variable.
     """
     env_path = os.environ.get("CHROME_PATH")
+
     if env_path and Path(env_path).exists():
         return env_path
 
@@ -77,19 +84,33 @@ def get_chrome_path() -> str:
 
     if system == "Windows":
         candidates = [
-            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Google/Chrome/Application/chrome.exe",
-            Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Google/Chrome/Application/chrome.exe",
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Google/Chrome/Application/chrome.exe",
+            Path(os.environ.get(
+                "PROGRAMFILES", r"C:\Program Files",
+            )) / "Google/Chrome/Application/chrome.exe",
+            Path(os.environ.get(
+                "PROGRAMFILES(X86)",
+                r"C:\Program Files (x86)",
+            )) / "Google/Chrome/Application/chrome.exe",
+            Path(os.environ.get(
+                "LOCALAPPDATA", "",
+            )) / "Google/Chrome/Application/chrome.exe",
         ]
+
     elif system == "Darwin":
         candidates = [
             Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
             Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
         ]
+
     else:  # Linux
         candidates = []
-        for name in ("google-chrome", "google-chrome-stable", "chromium-browser", "chromium"):
+
+        for name in (
+            "google-chrome", "google-chrome-stable", "chromium-browser",
+            "chromium",
+        ):
             found = shutil.which(name)
+
             if found:
                 candidates.append(Path(found))
 
@@ -98,8 +119,12 @@ def get_chrome_path() -> str:
             return str(c)
 
     # Fall back to PATH search
-    for name in ("google-chrome", "google-chrome-stable", "chromium-browser", "chromium", "chrome"):
+    for name in (
+        "google-chrome", "google-chrome-stable", "chromium-browser",
+        "chromium", "chrome",
+    ):
         found = shutil.which(name)
+
         if found:
             return found
 
@@ -111,23 +136,42 @@ def get_chrome_path() -> str:
 def get_chrome_user_data() -> Path:
     """Default Chrome user data directory, cross-platform."""
     system = platform.system()
+
     if system == "Windows":
-        return Path(os.environ.get("LOCALAPPDATA", "")) / "Google" / "Chrome" / "User Data"
+        return (
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Google"
+            / "Chrome"
+            / "User Data"
+        )
+
     elif system == "Darwin":
-        return Path.home() / "Library" / "Application Support" / "Google" / "Chrome"
+        return (
+            Path.home()
+            / "Library"
+            / "Application Support"
+            / "Google"
+            / "Chrome"
+        )
+
     else:
         return Path.home() / ".config" / "google-chrome"
 
 
 def ensure_dirs():
     """Create all required directories."""
-    for d in [APP_DIR, TAILORED_DIR, COVER_LETTER_DIR, LOG_DIR, CHROME_WORKER_DIR, APPLY_WORKER_DIR]:
+
+    for d in [
+        APP_DIR, TAILORED_DIR, COVER_LETTER_DIR, LOG_DIR, CHROME_WORKER_DIR,
+        APPLY_WORKER_DIR,
+    ]:
         d.mkdir(parents=True, exist_ok=True)
 
 
 def load_profile() -> dict:
     """Load user profile from ~/.applypilot/profile.json."""
     import json
+
     if not PROFILE_PATH.exists():
         raise FileNotFoundError(
             f"Profile not found at {PROFILE_PATH}. Run `applypilot init` first."
@@ -137,6 +181,7 @@ def load_profile() -> dict:
         data = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ConfigError(f"{PROFILE_PATH}: invalid JSON at line {exc.lineno}") from None
+
     return validate_config(data, ProfileConfig, str(PROFILE_PATH))
 
 
@@ -145,13 +190,19 @@ def load_search_config() -> dict:
     import yaml
 
     from applypilot.config_validation import ConfigError, SearchConfig, validate_config
-    path = SEARCH_CONFIG_PATH if SEARCH_CONFIG_PATH.exists() else CONFIG_DIR / "searches.example.yaml"
+    path = (
+        SEARCH_CONFIG_PATH
+        if SEARCH_CONFIG_PATH.exists()
+        else CONFIG_DIR / "searches.example.yaml"
+    )
+
     if not path.exists():
         return {}
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError:
         raise ConfigError(f"{path}: invalid YAML") from None
+
     return validate_config(data, SearchConfig, str(path))
 
 
@@ -159,18 +210,22 @@ def load_sites_config() -> dict:
     """Load sites.yaml configuration (sites list, manual_ats, blocked, etc.)."""
     import yaml
     path = CONFIG_DIR / "sites.yaml"
+
     if not path.exists():
         return {}
+
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
 def is_manual_ats(url: str | None) -> bool:
     """Check if a URL routes through an ATS that requires manual application."""
+
     if not url:
         return False
     sites_cfg = load_sites_config()
     domains = sites_cfg.get("manual_ats", [])
     url_lower = url.lower()
+
     return any(domain in url_lower for domain in domains)
 
 
@@ -184,18 +239,21 @@ def load_blocked_sites() -> tuple[set[str], list[str]]:
     blocked = cfg.get("blocked", {})
     sites = set(blocked.get("sites", []))
     patterns = blocked.get("url_patterns", [])
+
     return sites, patterns
 
 
 def load_blocked_sso() -> list[str]:
     """Load blocked SSO domains from sites.yaml."""
     cfg = load_sites_config()
+
     return cfg.get("blocked_sso", [])
 
 
 def load_base_urls() -> dict[str, str | None]:
     """Load site base URLs for URL resolution from sites.yaml."""
     cfg = load_sites_config()
+
     return cfg.get("base_urls", {})
 
 
@@ -239,13 +297,16 @@ def get_llm_provider() -> str:
     load_env()
 
     configured = os.environ.get("LLM_PROVIDER", "").strip().lower()
+
     if configured in LLM_PROVIDERS:
         return configured
 
     if os.environ.get("GEMINI_API_KEY") and not os.environ.get("LLM_URL"):
         return "gemini"
+
     if os.environ.get("OPENAI_API_KEY") and not os.environ.get("LLM_URL"):
         return "openai"
+
     if os.environ.get("LLM_URL"):
         return "local"
 
@@ -261,13 +322,16 @@ def get_agent_backend() -> str:
     load_env()
 
     configured = os.environ.get("APPLYPILOT_AGENT", "").strip().lower()
+
     if configured in AGENT_BACKENDS:
         return configured
 
     if shutil.which("claude"):
         return "claude"
+
     if shutil.which("codex"):
         return "codex"
+
     return "claude"
 
 
@@ -276,6 +340,7 @@ def codex_login_status() -> tuple[bool, str]:
     import subprocess
 
     codex_bin = shutil.which("codex")
+
     if not codex_bin:
         return False, "Codex CLI not found"
 
@@ -291,6 +356,7 @@ def codex_login_status() -> tuple[bool, str]:
 
     output = (proc.stdout or proc.stderr or "").strip()
     ok = proc.returncode == 0 and bool(output)
+
     return ok, output or f"exit code {proc.returncode}"
 
 
@@ -304,10 +370,13 @@ def get_tier() -> int:
     load_env()
 
     provider = get_llm_provider()
+
     if provider == "codex":
         has_llm, _ = codex_login_status()
+
     elif provider in ("gemini", "openai", "local"):
         has_llm = True
+
     else:
         has_llm = False
 
@@ -326,9 +395,11 @@ def get_tier() -> int:
 
     if backend == "claude":
         has_agent = has_claude
+
     elif backend == "codex":
         has_agent, _ = codex_login_status()
         has_agent = has_agent and has_codex
+
     else:
         has_agent = has_claude or has_codex
 
@@ -346,6 +417,7 @@ def check_tier(required: int, feature: str) -> None:
         feature: Human-readable description of the feature being gated.
     """
     current = get_tier()
+
     if current >= required:
         return
 
@@ -353,20 +425,28 @@ def check_tier(required: int, feature: str) -> None:
     _console = Console(stderr=True)
 
     missing: list[str] = []
+
     if required >= 2:
         provider = get_llm_provider()
+
         if provider == "codex":
             logged_in, detail = codex_login_status()
+
             if not logged_in:
                 missing.append(f"Codex login — run [bold]codex login[/bold] ({detail})")
+
         elif provider not in ("gemini", "openai", "local"):
             missing.append("LLM provider — run [bold]applypilot init[/bold] to configure Gemini, OpenAI, local, or Codex")
+
     if required >= 3:
         backend = get_agent_backend()
+
         if backend == "codex":
             logged_in, detail = codex_login_status()
+
             if not logged_in:
                 missing.append("Codex login — run [bold]codex login[/bold]")
+
         else:
             if not shutil.which("claude"):
                 missing.append("Claude Code CLI — install from [bold]https://claude.ai/code[/bold]")
@@ -379,8 +459,10 @@ def check_tier(required: int, feature: str) -> None:
         f"\n[red]'{feature}' requires {TIER_LABELS.get(required, f'Tier {required}')} (Tier {required}).[/red]\n"
         f"Current tier: {TIER_LABELS.get(current, f'Tier {current}')} (Tier {current})."
     )
+
     if missing:
         _console.print("\n[yellow]Missing:[/yellow]")
+
         for m in missing:
             _console.print(f"  - {m}")
     _console.print()

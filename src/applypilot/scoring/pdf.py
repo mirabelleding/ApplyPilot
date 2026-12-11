@@ -33,10 +33,12 @@ def parse_resume(text: str) -> dict:
     # Header: first few lines before SUMMARY
     header_lines: list[str] = []
     body_start = 0
+
     for i, line in enumerate(lines):
         if line.strip().upper() == "SUMMARY":
             body_start = i
             break
+
         if line.strip():
             header_lines.append(line.strip())
 
@@ -45,13 +47,16 @@ def parse_resume(text: str) -> dict:
     # The header may have 3 or 4 lines depending on whether location is included
     location = ""
     contact = ""
+
     if len(header_lines) > 3:
         location = header_lines[2]
         contact = header_lines[3]
+
     elif len(header_lines) > 2:
         # Could be location or contact -- check for email/phone indicators
         if "@" in header_lines[2] or "|" in header_lines[2]:
             contact = header_lines[2]
+
         else:
             location = header_lines[2]
 
@@ -62,6 +67,7 @@ def parse_resume(text: str) -> dict:
 
     for line in lines[body_start:]:
         stripped = line.strip()
+
         # Detect section headers (all caps, no leading dash/bullet, longer than 3 chars)
         if (
             stripped
@@ -74,6 +80,7 @@ def parse_resume(text: str) -> dict:
                 sections[current_section] = "\n".join(current_lines).strip()
             current_section = stripped
             current_lines = []
+
         else:
             current_lines.append(line)
 
@@ -99,11 +106,14 @@ def parse_skills(text: str) -> list[tuple[str, str]]:
         List of (category_name, skills_string) tuples.
     """
     skills: list[tuple[str, str]] = []
+
     for line in text.strip().split("\n"):
         line = line.strip()
+
         if ":" in line:
             cat, val = line.split(":", 1)
             skills.append((cat.strip(), val.strip()))
+
     return skills
 
 
@@ -122,11 +132,14 @@ def parse_entries(text: str) -> list[dict]:
 
     for line in lines:
         stripped = line.strip()
+
         if not stripped:
             continue
+
         if stripped.startswith("- ") or stripped.startswith("\u2022 "):
             if current:
                 current["bullets"].append(stripped[2:].strip())
+
         elif current is None or (
             not stripped.startswith("-")
             and not stripped.startswith("\u2022")
@@ -136,8 +149,10 @@ def parse_entries(text: str) -> list[dict]:
             if current:
                 entries.append(current)
             current = {"title": stripped, "subtitle": "", "bullets": []}
+
         elif current and not current["subtitle"]:
             current["subtitle"] = stripped
+
         else:
             if current:
                 current["bullets"].append(stripped)
@@ -163,18 +178,22 @@ def build_html(resume: dict) -> str:
 
     # Skills
     skills_html = ""
+
     if "TECHNICAL SKILLS" in sections:
         skills = parse_skills(sections["TECHNICAL SKILLS"])
         rows = ""
+
         for cat, val in skills:
             rows += f'<div class="skill-row"><span class="skill-cat">{cat}:</span> {val}</div>\n'
         skills_html = f'<div class="section"><div class="section-title">Technical Skills</div>{rows}</div>'
 
     # Experience
     exp_html = ""
+
     if "EXPERIENCE" in sections:
         entries = parse_entries(sections["EXPERIENCE"])
         items = ""
+
         for e in entries:
             bullets = "".join(f"<li>{b}</li>" for b in e["bullets"])
             subtitle = f'<div class="entry-subtitle">{e["subtitle"]}</div>' if e["subtitle"] else ""
@@ -183,9 +202,11 @@ def build_html(resume: dict) -> str:
 
     # Projects
     proj_html = ""
+
     if "PROJECTS" in sections:
         entries = parse_entries(sections["PROJECTS"])
         items = ""
+
         for e in entries:
             bullets = "".join(f"<li>{b}</li>" for b in e["bullets"])
             subtitle = f'<div class="entry-subtitle">{e["subtitle"]}</div>' if e["subtitle"] else ""
@@ -194,12 +215,14 @@ def build_html(resume: dict) -> str:
 
     # Education
     edu_html = ""
+
     if "EDUCATION" in sections:
         edu_text = sections["EDUCATION"].strip()
         edu_html = f'<div class="section"><div class="section-title">Education</div><div class="edu">{edu_text}</div></div>'
 
     # Summary
     summary_html = ""
+
     if "SUMMARY" in sections:
         summary_html = f'<div class="section"><div class="section-title">Summary</div><div class="summary">{sections["SUMMARY"].strip()}</div></div>'
 
@@ -374,8 +397,10 @@ def convert_to_pdf(
         Path to the generated PDF (or HTML) file.
     """
     text_path = Path(text_path)
+
     if text_path.suffix.lower() == ".tex":
         out = output_path or text_path.with_suffix(".pdf")
+
         return compile_latex_to_pdf(text_path, out)
 
     text = text_path.read_text(encoding="utf-8")
@@ -387,12 +412,14 @@ def convert_to_pdf(
         out = Path(out)
         out.write_text(html, encoding="utf-8")
         log.info("HTML generated: %s", out)
+
         return out
 
     out = output_path or text_path.with_suffix(".pdf")
     out = Path(out)
     render_pdf(html, str(out))
     log.info("PDF generated: %s", out)
+
     return out
 
 
@@ -408,8 +435,10 @@ def batch_convert(limit: int = 50) -> int:
     Returns:
         Number of PDFs generated.
     """
+
     if not TAILORED_DIR.exists():
         log.warning("Tailored directory does not exist: %s", TAILORED_DIR)
+
         return 0
 
     txt_files = sorted(TAILORED_DIR.glob("*.txt"))
@@ -417,27 +446,34 @@ def batch_convert(limit: int = 50) -> int:
     # Exclude _JOB.txt files from resume conversion
     # (they get their own conversion calls)
     candidates_by_stem: dict[str, Path] = {}
+
     for f in txt_files:
         if not f.name.endswith("_JOB.txt"):
             candidates_by_stem[f.stem] = f
+
     for f in tex_files:
         candidates_by_stem[f.stem] = f  # LaTeX wins if both exist
 
     # Filter to those without a corresponding PDF
     to_convert: list[Path] = []
+
     for f in candidates_by_stem.values():
         pdf_path = f.with_suffix(".pdf")
+
         if not pdf_path.exists():
             to_convert.append(f)
+
         if len(to_convert) >= limit:
             break
 
     if not to_convert:
         log.info("All text files already have PDFs.")
+
         return 0
 
     log.info("Converting %d files to PDF...", len(to_convert))
     converted = 0
+
     for f in to_convert:
         try:
             convert_to_pdf(f)
@@ -445,5 +481,11 @@ def batch_convert(limit: int = 50) -> int:
         except Exception as e:
             log.error("Failed to convert %s: %s", f.name, e)
 
-    log.info("Done: %d/%d PDFs generated in %s", converted, len(to_convert), TAILORED_DIR)
+    log.info(
+        "Done: %d/%d PDFs generated in %s",
+        converted,
+        len(to_convert),
+        TAILORED_DIR,
+    )
+
     return converted

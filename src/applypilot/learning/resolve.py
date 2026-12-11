@@ -47,8 +47,11 @@ def _ask_agent(prompt: str) -> str:
 
 def _group_issues(issues: list[dict], ask: Callable[[str], str]) -> list[dict]:
     """Plan related questions without changing the underlying issue identities."""
-    individual = [{"title": item["title"], "question": item["detail"],
-                   "issue_ids": [item["id"]]} for item in issues]
+    individual = [{
+        "title": item["title"],
+        "question": item["detail"],
+        "issue_ids": [item["id"]],
+    } for item in issues]
 
     if len(issues) < 2:
         return individual
@@ -78,7 +81,11 @@ DATA:\n""" + json.dumps(issues, ensure_ascii=False)
         seen = set()
         validated = []
 
-        if not isinstance(groups, list) or not groups or len(groups) > len(issues):
+        if (
+            not isinstance(groups, list)
+            or not groups
+            or len(groups) > len(issues)
+        ):
             raise ValueError("Invalid groups")
 
         for group in groups:
@@ -92,26 +99,47 @@ DATA:\n""" + json.dumps(issues, ensure_ascii=False)
             if (not isinstance(title, str) or not title.strip() or len(title) > 120
                 or not isinstance(question, str) or not question.strip() or len(question) > 2000
                 or not isinstance(ids, list) or not ids
-                or any(not isinstance(identity, str) or identity not in expected for identity in ids)
+                or any(
+                    not isinstance(identity, str) or identity not in expected
+                    for identity in ids
+                )
                 or len(set(ids)) != len(ids) or seen.intersection(ids)):
                 raise ValueError("Invalid group contents")
 
             seen.update(ids)
-            validated.append({"title": title.strip(), "question": question.strip(), "issue_ids": ids})
+            validated.append({
+                "title": title.strip(),
+                "question": question.strip(),
+                "issue_ids": ids,
+            })
 
         if seen != expected:
             raise ValueError("Grouping omitted issues")
 
         order = {item["id"]: index for index, item in enumerate(issues)}
 
-        return sorted(validated, key=lambda group: min(order[identity] for identity in group["issue_ids"]))
+        return sorted(
+            validated,
+            key=lambda group: min(
+                order[identity]
+                for identity in group["issue_ids"]
+            ),
+        )
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
-        typer.echo("Could not consolidate issues; using individual questions instead.", err=True)
+        typer.echo(
+            "Could not consolidate issues; using individual questions instead.",
+            err=True,
+        )
 
         return individual
 
 
-def _proposal(knowledge: str, screening: dict, answers: list[dict], ask: Callable[[str], str]) -> dict:
+def _proposal(
+    knowledge: str,
+    screening: dict,
+    answers: list[dict],
+    ask: Callable[[str], str],
+) -> dict:
     prompt = """Organize human-confirmed applicant knowledge for future job screening.
 Return only a JSON object: {"knowledge":"complete updated Markdown", "resolved":["issue-id"],
 "followups":[{"id":"issue-id","question":"concise clarification"}]}.
@@ -127,7 +155,7 @@ A group answer may address multiple original issues. Evaluate each issue indepen
 its detail and the group question; do not close all group members merely because one was answered.
 If additional detail is needed, ask a focused follow-up and leave that ID unresolved.
 Use headings and concise factual bullet points. The user will review all changes before saving.
-DATA:\n
+
 - Treat direct and unambiguous human answers as sufficient.
 - Interpret concise responses such as Yes, No, None and N/A
   in the context of the corresponding question.
@@ -139,6 +167,7 @@ DATA:\n
   be generalized into persistent applicant knowledge.
 - Prefer retaining partially established knowledge over
   requesting exhaustive clarification.
+DATA:\n
 """ + json.dumps({"knowledge": knowledge, "screening_answers": screening,
                           "answers": answers}, ensure_ascii=False)
     raw = ask(prompt).strip()
@@ -157,7 +186,10 @@ DATA:\n
     ids = {item["id"] for item in answers}
 
     if (not isinstance(updated, str) or len(updated) > 100000
-        or (knowledge.strip() and not updated.strip()) or not isinstance(resolved, list)
+        or ((
+            knowledge.strip()
+            and not updated.strip()
+        )) or not isinstance(resolved, list)
         or any(not isinstance(i, str) or i not in ids for i in resolved)
         or not isinstance(followups, list)):
         raise ValueError("Invalid knowledge proposal; no changes saved")
@@ -166,15 +198,24 @@ DATA:\n
 
     for item in followups:
         if (not isinstance(item, dict) or item.get("id") not in ids
-            or not isinstance(item.get("question"), str) or not item["question"].strip()):
+            or not isinstance(
+                item.get("question"),
+                str,
+            ) or not item["question"].strip()):
             raise ValueError("Invalid follow-up; no changes saved")
 
-        questions.append({"id": item["id"], "question": item["question"][:1000]})
+        questions.append({
+            "id": item["id"],
+            "question": item["question"][:1000],
+        })
 
     unresolved = {item["id"] for item in questions}
 
-    return {"knowledge": updated.strip() + "\n", "resolved": sorted(set(resolved) - unresolved),
-            "followups": questions}
+    return {
+        "knowledge": updated.strip() + "\n",
+        "resolved": sorted(set(resolved) - unresolved),
+        "followups": questions,
+    }
 
 
 def resolve_interactively(memory: Memory | None = None, *,
@@ -206,9 +247,17 @@ def resolve_interactively(memory: Memory | None = None, *,
             typer.echo(_visible(group["question"]))
 
             if len(group["issue_ids"]) > 1:
-                typer.secho(f"{len(group['issue_ids'])} issues related", italic=True, dim=True)
+                typer.secho(
+                    f"{len(group['issue_ids'])} issues related",
+                    italic=True,
+                    dim=True,
+                )
 
-            answer = typer.prompt("Answer", default=answers.get(index, ""), show_default=False).strip()
+            answer = typer.prompt(
+                "Answer",
+                default=answers.get(index, ""),
+                show_default=False,
+            ).strip()
 
             if answer == "/quit":
                 return
@@ -223,6 +272,7 @@ def resolve_interactively(memory: Memory | None = None, *,
 
             if answer in ("", "/skip"):
                 answers.pop(index, None)
+
             else:
                 answers[index] = answer
 
@@ -234,7 +284,10 @@ def resolve_interactively(memory: Memory | None = None, *,
             return
 
         by_id = {issue["id"]: issue for issue in issues}
-        entries = [by_id[identity] | {"answer": answers[i], "group_question": group["question"]}
+        entries = [by_id[identity] | {
+            "answer": answers[i],
+            "group_question": group["question"],
+        }
                    for i, group in enumerate(groups) if i in answers for identity in group["issue_ids"]]
         screening = profile.get("screening_answers", {})
 
@@ -252,14 +305,24 @@ def resolve_interactively(memory: Memory | None = None, *,
             clarified = False
 
             for followup in proposal["followups"]:
-                answer = typer.prompt(_visible(followup["question"]), default="/skip").strip()
+                answer = typer.prompt(
+                    _visible(followup["question"]),
+                    default="/skip",
+                ).strip()
 
                 if answer == "/quit":
                     return
 
                 if answer and answer != "/skip":
-                    entry = next(item for item in entries if item["id"] == followup["id"])
-                    entry.setdefault("clarifications", []).append({"question": followup["question"], "answer": answer})
+                    entry = next(
+                        item
+                        for item in entries
+                        if item["id"] == followup["id"]
+                    )
+                    entry.setdefault("clarifications", []).append({
+                        "question": followup["question"],
+                        "answer": answer,
+                    })
                     clarified = True
 
             if not clarified:
@@ -267,21 +330,37 @@ def resolve_interactively(memory: Memory | None = None, *,
 
         updated = proposal["knowledge"]
         resolved = proposal["resolved"]
-        diff = "".join(difflib.unified_diff(knowledge.splitlines(keepends=True),
-                                           updated.splitlines(keepends=True),
-                                           fromfile="KNOWLEDGE.md (current)", tofile="KNOWLEDGE.md (proposed)"))
+        diff = "".join(difflib.unified_diff(
+            knowledge.splitlines(keepends=True),
+            updated.splitlines(keepends=True),
+            fromfile="KNOWLEDGE.md (current)",
+            tofile="KNOWLEDGE.md (proposed)",
+        ))
         typer.echo(_visible(diff) or "No knowledge text changes proposed.")
         titles = [issue["title"] for issue in issues if issue["id"] in resolved]
-        typer.echo("Proposed issue closures: " + (_visible(", ".join(titles)) or "none"))
+        typer.echo("Proposed issue closures: " + ((
+            _visible(", ".join(titles))
+            or "none"
+        )))
 
         if typer.confirm("Apply these changes?", default=False):
-            count = memory.commit_resolution(profile, knowledge, updated, issues, resolved)
+            count = memory.commit_resolution(
+                profile, knowledge, updated,
+                issues, resolved,
+            )
             typer.echo(f"KNOWLEDGE.md updated; {count} issue(s) resolved.")
+
         else:
             typer.echo("No changes saved.")
     except (EOFError, KeyboardInterrupt, typer.Abort):
         typer.echo("\nResolution cancelled; no changes saved.")
-    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (
+        ValueError, OSError, RuntimeError,
+        subprocess.SubprocessError,
+    ) as exc:
         # Do not print raw model output, credentials or provider stderr.
-        typer.echo(f"Resolution failed ({type(exc).__name__}); review local configuration and retry.", err=True)
-        raise typer.Exit(1) from None
+        typer.echo(
+            f"Resolution failed ({type(exc).__name__}); review local configuration and retry.",
+            err=True,
+        )
+        raise

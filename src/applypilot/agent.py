@@ -38,6 +38,7 @@ def get_agent_backend(
     if backend == "codex":
         binary = shutil.which("codex") or "codex"
         resolved_model = model or "gpt-5.4-mini"
+
     else:
         binary = shutil.which("claude") or "claude"
         resolved_model = model or "haiku"
@@ -51,6 +52,7 @@ def get_agent_backend(
 
 def codex_login_ok() -> tuple[bool, str]:
     """Check Codex login status."""
+
     return config.codex_login_status()
 
 
@@ -74,7 +76,12 @@ def build_playwright_override_args(cdp_port: int) -> list[str]:
 def build_simplify_mcp_config(cdp_port: int) -> dict:
     return {
         "command": sys.executable,
-        "args": ["-m", "applypilot.integrations.simplify_mcp", "--cdp-port", str(cdp_port)],
+        "args": [
+            "-m",
+            "applypilot.integrations.simplify_mcp",
+            "--cdp-port",
+            str(cdp_port),
+        ],
     }
 
 

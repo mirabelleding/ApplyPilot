@@ -140,7 +140,9 @@ def _write(
 
             return cursor.lastrowid
 
-    except (sqlite3.Error, OSError, ValueError, TypeError, OverflowError) as exc:
+    except (
+        sqlite3.Error, OSError, ValueError, TypeError, OverflowError,
+    ) as exc:
         logger.warning("Telemetry write failed (%s)", type(exc).__name__)
 
         return None
@@ -198,7 +200,10 @@ def start_run(
         return run_id if inserted is not None else None
 
     except Exception as exc:
-        logger.warning("Telemetry initialization failed (%s)", type(exc).__name__)
+        logger.warning(
+            "Telemetry initialization failed (%s)",
+            type(exc).__name__,
+        )
 
         return None
 
@@ -239,7 +244,10 @@ def start_attempt(
         )
 
     except Exception as exc:
-        logger.warning("Telemetry attempt setup failed (%s)", type(exc).__name__)
+        logger.warning(
+            "Telemetry attempt setup failed (%s)",
+            type(exc).__name__,
+        )
 
         return None
 
@@ -269,6 +277,7 @@ def record_usage_report(
     terminal: bool = False,
 ) -> None:
     """Persist reported counters; absent counters are not zero usage."""
+
     if attempt_id is None:
         return
 
@@ -373,6 +382,7 @@ def finish_execution(
     normal_exit: bool,
 ) -> None:
     """Only a normal exit with terminal usage establishes complete counters."""
+
     if attempt_id is not None:
         _write(
             """

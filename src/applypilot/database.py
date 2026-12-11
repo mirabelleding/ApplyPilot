@@ -35,9 +35,11 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
         _local.connections = {}
 
     conn = _local.connections.get(path)
+
     if conn is not None:
         try:
             conn.execute("SELECT 1")
+
             return conn
         except sqlite3.ProgrammingError:
             pass
@@ -47,14 +49,17 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=10000")
     conn.row_factory = sqlite3.Row
     _local.connections[path] = conn
+
     return conn
 
 
 def close_connection(db_path: Path | str | None = None) -> None:
     """Close the cached connection for the current thread."""
     path = str(db_path or DB_PATH)
+
     if hasattr(_local, 'connections'):
         conn = _local.connections.pop(path, None)
+
         if conn is not None:
             conn.close()
 
@@ -219,10 +224,14 @@ def ensure_columns(conn: sqlite3.Connection | None = None) -> list[str]:
     Returns:
         List of column names that were added (empty if schema was already current).
     """
+
     if conn is None:
         conn = get_connection()
 
-    existing = {row[1] for row in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+    existing = {
+        row[1]
+        for row in conn.execute("PRAGMA table_info(jobs)").fetchall()
+    }
     added = []
 
     for col, dtype in _ALL_COLUMNS.items():
@@ -240,7 +249,11 @@ def ensure_columns(conn: sqlite3.Connection | None = None) -> list[str]:
     return added
 
 
-def get_stats(conn: sqlite3.Connection | None = None, *, min_score: int = 7) -> dict:
+def get_stats(
+    conn: sqlite3.Connection | None = None,
+    *,
+    min_score: int = 7,
+) -> dict:
     """Return job counts by pipeline stage.
 
     Provides a snapshot of how many jobs are at each stage, useful for
@@ -257,6 +270,7 @@ def get_stats(conn: sqlite3.Connection | None = None, *, min_score: int = 7) -> 
             with_cover_letter, applied, score_distribution, application_counts,
             ready_to_apply
     """
+
     if conn is None:
         conn = get_connection()
 
@@ -363,7 +377,9 @@ def get_stats(conn: sqlite3.Connection | None = None, *, min_score: int = 7) -> 
     stats["application_counts"] = application_counts
 
     # Retain existing keys for callers of get_stats().
-    for status in ("failed", "excluded", "needs_review", "human_required", "manual"):
+    for status in (
+        "failed", "excluded", "needs_review", "human_required", "manual",
+    ):
         stats[status] = application_counts.get(status, 0)
 
     stats["ready_to_apply"] = conn.execute("""
@@ -397,6 +413,7 @@ def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
 
     for job in jobs:
         url = job.get("url")
+
         if not url:
             continue
         try:
@@ -411,6 +428,7 @@ def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
             existing += 1
 
     conn.commit()
+
     return new, existing
 
 
@@ -429,6 +447,7 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
     Returns:
         List of job dicts.
     """
+
     if conn is None:
         conn = get_connection()
 
@@ -452,6 +471,7 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
 
     where = conditions.get(stage, "1=1")
     table = "jobs"
+
     if stage.startswith("pending_"):
         from applypilot.canonical import refresh_canonical_jobs
         refresh_canonical_jobs(conn)
@@ -460,14 +480,20 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
 
     if "?" in where and min_score is not None:
         params.append(min_score)
+
     elif "?" in where:
         params.append(7)  # default min_score
 
-    if min_score is not None and "fit_score" not in where and stage in ("scored", "tailored", "applied"):
+    if (
+        min_score is not None
+        and "fit_score" not in where
+        and stage in ("scored", "tailored", "applied")
+    ):
         where += " AND fit_score >= ?"
         params.append(min_score)
 
     query = f"SELECT * FROM {table} WHERE {where} ORDER BY fit_score DESC NULLS LAST, discovered_at DESC"
+
     if limit > 0:
         query += " LIMIT ?"
         params.append(limit)
@@ -477,5 +503,7 @@ def get_jobs_by_stage(conn: sqlite3.Connection | None = None,
     # Convert sqlite3.Row objects to dicts
     if rows:
         columns = rows[0].keys()
+
         return [dict(zip(columns, row)) for row in rows]
+
     return []

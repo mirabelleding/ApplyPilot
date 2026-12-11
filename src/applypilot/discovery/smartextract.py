@@ -51,26 +51,40 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
 def _load_location_filter(search_cfg: dict | None = None):
     """Load location accept/reject lists from search config."""
+
     if search_cfg is None:
         search_cfg = config.load_search_config()
     accept = search_cfg.get("location_accept", [])
     reject = search_cfg.get("location_reject_non_remote", [])
+
     return accept, reject
 
 
-def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> bool:
+def _location_ok(
+    location: str | None,
+    accept: list[str],
+    reject: list[str],
+) -> bool:
     """Check if a job location passes the user's location filter."""
+
     if not location:
         return True
     loc = location.lower()
-    if any(r in loc for r in ("remote", "anywhere", "work from home", "wfh", "distributed")):
+
+    if any(
+        r in loc
+        for r in ("remote", "anywhere", "work from home", "wfh", "distributed")
+    ):
         return True
+
     for r in reject:
         if r.lower() in loc:
             return False
+
     for a in accept:
         if a.lower() in loc:
             return True
+
     return False
 
 
@@ -79,10 +93,13 @@ def _location_ok(location: str | None, accept: list[str], reject: list[str]) -> 
 def load_sites() -> list[dict]:
     """Load scraping target sites from config/sites.yaml."""
     path = CONFIG_DIR / "sites.yaml"
+
     if not path.exists():
         log.warning("sites.yaml not found at %s", path)
+
         return []
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
+
     return data.get("sites", [])
 
 
@@ -104,11 +121,17 @@ def _store_jobs_filtered(
 
     for job in jobs:
         url = job.get("url")
+
         if config.title_excluded(job.get("title"), exclude_titles):
              continue
+
         if not url:
             continue
-        if not remote_allowed(job.get("location"), search_cfg) or not _location_ok(
+
+        if not remote_allowed(
+            job.get("location"),
+            search_cfg,
+        ) or not _location_ok(
             job.get("location"), accept_locs, reject_locs
         ):
             filtered += 1
@@ -127,6 +150,7 @@ def _store_jobs_filtered(
     if filtered:
         log.info("Filtered %d jobs (wrong location)", filtered)
     conn.commit()
+
     return new, existing
 
 
@@ -150,9 +174,22 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
     def on_response(response):
         ct = response.headers.get("content-type", "")
         rurl = response.url
-        if any(ext in rurl for ext in [".js", ".css", ".png", ".jpg", ".svg", ".woff", ".ico", ".gif", ".webp"]):
+
+        if any(
+            ext in rurl
+            for ext in [
+                ".js", ".css", ".png", ".jpg", ".svg", ".woff", ".ico", ".gif",
+                ".webp",
+            ]
+        ):
             return
-        if "json" in ct or "/api/" in rurl or "algolia" in rurl or "graphql" in rurl:
+
+        if (
+            "json" in ct
+            or "/api/" in rurl
+            or "algolia" in rurl
+            or "graphql" in rurl
+        ):
             try:
                 body = response.text()
                 try:
@@ -188,6 +225,7 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
 
         # 2. __NEXT_DATA__
         next_data = page.query_selector("script#__NEXT_DATA__")
+
         if next_data:
             try:
                 intel["next_data"] = json.loads(next_data.inner_text())
@@ -300,12 +338,18 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
             "_raw_data": resp.get("data"),
         }
         data = resp.get("data")
+
         if data:
             if isinstance(data, list) and data:
                 summary["type"] = f"array[{len(data)}]"
+
                 if isinstance(data[0], dict):
                     summary["first_item_keys"] = list(data[0].keys())[:20]
-                    summary["first_item_sample"] = {k: str(v)[:100] for k, v in list(data[0].items())[:8]}
+                    summary["first_item_sample"] = {
+                        k: str(v)[:100]
+                        for k, v in list(data[0].items())[:8]
+                    }
+
             elif isinstance(data, dict):
                 summary["type"] = "object"
                 summary["keys"] = list(data.keys())[:20]
@@ -313,30 +357,53 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
                 def _explore_nested(obj, path_prefix, depth=0):
                     if depth > 3 or not isinstance(obj, dict):
                         return
+
                     for key in list(obj.keys())[:15]:
                         val = obj[key]
                         path = f"{path_prefix}.{key}" if path_prefix else key
-                        if isinstance(val, list) and len(val) > 0 and isinstance(val[0], dict):
+
+                        if (
+                            isinstance(val, list)
+                            and len(val) > 0
+                            and isinstance(val[0], dict)
+                        ):
                             info = {
                                 "count": len(val),
                                 "first_item_keys": list(val[0].keys())[:20],
-                                "first_item_sample": {k: str(v)[:200] for k, v in list(val[0].items())[:8]},
+                                "first_item_sample": {
+                                    k: str(v)[:200]
+                                    for k, v in list(val[0].items())[:8]
+                                },
                             }
+
                             for subkey in list(val[0].keys())[:10]:
                                 subval = val[0][subkey]
-                                if isinstance(subval, list) and len(subval) > 0 and isinstance(subval[0], dict):
+
+                                if (
+                                    isinstance(subval, list)
+                                    and len(subval) > 0
+                                    and isinstance(subval[0], dict)
+                                ):
                                     info[f"first_item.{subkey}"] = {
                                         "count": len(subval),
                                         "first_item_keys": list(subval[0].keys())[:15],
-                                        "first_item_sample": {k: str(v)[:100] for k, v in list(subval[0].items())[:8]},
+                                        "first_item_sample": {
+                                            k: str(v)[:100]
+                                            for k, v in list(subval[0].items())[:8]
+                                        },
                                     }
+
                                 elif isinstance(subval, dict):
                                     info[f"first_item.{subkey}"] = {
                                         "type": "object",
                                         "keys": list(subval.keys())[:15],
-                                        "sample": {k: str(v)[:150] for k, v in list(subval.items())[:8]},
+                                        "sample": {
+                                            k: str(v)[:150]
+                                            for k, v in list(subval.items())[:8]
+                                        },
                                     }
                             summary[f"nested_{path}"] = info
+
                         elif isinstance(val, dict) and depth < 3:
                             _explore_nested(val, path, depth + 1)
                 _explore_nested(data, "")
@@ -368,6 +435,7 @@ No explanation, no markdown, no thinking."""
 
 def judge_api_responses(api_responses: list[dict]) -> list[dict]:
     """Use the LLM to filter API responses, keeping only job-relevant ones."""
+
     if not api_responses:
         return []
 
@@ -378,15 +446,25 @@ def judge_api_responses(api_responses: list[dict]) -> list[dict]:
         fields = ""
         sample = ""
         resp_type = resp.get("type", "unknown")
+
         if "first_item_keys" in resp:
             fields = str(resp["first_item_keys"])
-            sample = json.dumps(resp.get("first_item_sample", {}), indent=2)[:500]
+            sample = json.dumps(
+                resp.get("first_item_sample", {}),
+                indent=2,
+            )[:500]
+
         elif "keys" in resp:
             fields = str(resp["keys"])
+
             for k, v in resp.items():
                 if k.startswith("nested_"):
                     fields += f"\n  .{k.replace('nested_', '')}: {v.get('count', '?')} items, keys={v.get('first_item_keys', '?')}"
-                    sample = json.dumps(v.get("first_item_sample", {}), indent=2)[:500]
+                    sample = json.dumps(
+                        v.get("first_item_sample", {}),
+                        indent=2,
+                    )[:500]
+
         else:
             fields = "no structured data"
 
@@ -406,10 +484,15 @@ def judge_api_responses(api_responses: list[dict]) -> list[dict]:
             reason = verdict.get("reason", "?")
             log.info("Judge: %s -> %s (%s)", resp.get("url", "?")[:80],
                      "KEEP" if is_relevant else "DROP", reason)
+
             if is_relevant:
                 relevant.append(resp)
         except Exception as e:
-            log.warning("Judge ERROR for %s: %s -- keeping", resp.get("url", "?")[:80], e)
+            log.warning(
+                "Judge ERROR for %s: %s -- keeping",
+                resp.get("url", "?")[:80],
+                e,
+            )
             relevant.append(resp)
 
     return relevant
@@ -425,55 +508,83 @@ def format_strategy_briefing(intel: dict) -> str:
 
     # JSON-LD
     if intel["json_ld"]:
-        job_postings = [j for j in intel["json_ld"] if isinstance(j, dict) and j.get("@type") == "JobPosting"]
-        other = [j for j in intel["json_ld"] if not (isinstance(j, dict) and j.get("@type") == "JobPosting")]
+        job_postings = [
+            j
+            for j in intel["json_ld"]
+            if isinstance(j, dict) and j.get("@type") == "JobPosting"
+        ]
+        other = [
+            j
+            for j in intel["json_ld"]
+            if not (isinstance(j, dict) and j.get("@type") == "JobPosting")
+        ]
+
         if job_postings:
             sections.append(f"\nJSON-LD: {len(job_postings)} JobPosting entries found (usable!)")
             sections.append(f"First JobPosting:\n{json.dumps(job_postings[0], indent=2)[:3000]}")
+
         else:
             sections.append(f"\nJSON-LD: NO JobPosting entries (json_ld strategy will NOT work)")
+
         if other:
-            types = [j.get("@type", "?") if isinstance(j, dict) else "?" for j in other]
+            types = [
+                j.get("@type", "?") if isinstance(j, dict) else "?"
+                for j in other
+            ]
             sections.append(f"Other JSON-LD types (NOT job data): {types}")
+
     else:
         sections.append("\nJSON-LD: none")
 
     # API responses
     if intel["api_responses"]:
         sections.append(f"\nAPI RESPONSES INTERCEPTED: {len(intel['api_responses'])} calls")
+
         for resp in intel["api_responses"]:
             sections.append(f"\n  URL: {resp['url']}")
             sections.append(f"  Status: {resp['status']} | Size: {resp['size']:,} chars | Type: {resp.get('type', '?')}")
+
             if "first_item_keys" in resp:
                 sections.append(f"  Item keys: {resp['first_item_keys']}")
                 sections.append(f"  Sample: {json.dumps(resp.get('first_item_sample', {}), indent=2)[:1000]}")
+
             if "keys" in resp:
                 sections.append(f"  Object keys: {resp['keys']}")
+
             for k, v in resp.items():
                 if k.startswith("nested_"):
                     arr_name = k.replace("nested_", "")
                     sections.append(f"  .{arr_name}: array of {v['count']} items")
                     sections.append(f"    Item keys: {v['first_item_keys']}")
                     sections.append(f"    Sample: {json.dumps(v.get('first_item_sample', {}), indent=2)[:1000]}")
+
                     for sk, sv in v.items():
-                        if sk.startswith("first_item.") and isinstance(sv, dict):
+                        if (
+                            sk.startswith("first_item.")
+                            and isinstance(sv, dict)
+                        ):
                             sub_name = sk.replace("first_item.", "")
+
                             if "count" in sv:
                                 sections.append(f"    .{arr_name}[0].{sub_name}: array of {sv['count']} items")
                                 sections.append(f"      Item keys: {sv['first_item_keys']}")
                                 sections.append(f"      Sample: {json.dumps(sv.get('first_item_sample', {}), indent=2)[:1500]}")
+
                             elif "keys" in sv:
                                 sections.append(f"    .{arr_name}[0].{sub_name}: object with keys {sv['keys']}")
                                 sections.append(f"      Sample: {json.dumps(sv.get('sample', {}), indent=2)[:1500]}")
+
     else:
         sections.append("\nAPI RESPONSES: none intercepted")
 
     # data-testid
     if intel["data_testids"]:
         sections.append(f"\nDATA-TESTID ATTRIBUTES: {len(intel['data_testids'])} elements")
+
         for dt in intel["data_testids"][:15]:
             text_preview = dt['text'].replace('\n', ' ')[:60]
             sections.append(f"  <{dt['tag']} data-testid=\"{dt['testid']}\"> {text_preview}")
+
     else:
         sections.append("\nDATA-TESTID: none found")
 
@@ -487,9 +598,11 @@ def format_strategy_briefing(intel: dict) -> str:
     # Card candidates
     if intel["card_candidates"]:
         sections.append(f"\nREPEATING ELEMENTS DETECTED: {len(intel['card_candidates'])} candidate groups")
+
         for i, cand in enumerate(intel["card_candidates"]):
             sections.append(f"  [{i}] parent={cand['parent_selector']} child={cand['child_selector']} "
                           f"count={cand['total_children']} with_text={cand['with_text']} with_links={cand['with_links']}")
+
     else:
         sections.append("\nREPEATING ELEMENTS: none detected")
 
@@ -564,12 +677,18 @@ def clean_card_html(html: str) -> str:
 
     for tag in soup.find_all(True):
         new_attrs: dict = {}
+
         for attr, val in list(tag.attrs.items()):
-            if attr in _ALLOWED_ATTRS or any(attr.startswith(p) for p in _ALLOWED_PREFIXES):
+            if (
+                attr in _ALLOWED_ATTRS
+                or any(attr.startswith(p) for p in _ALLOWED_PREFIXES)
+            ):
                 new_attrs[attr] = val
+
             elif attr == "class":
                 classes = val if isinstance(val, list) else val.split()
                 kept = [c for c in classes if not _UTILITY_CLASS_RE.match(c)]
+
                 if kept:
                     new_attrs["class"] = kept
         tag.attrs = new_attrs
@@ -582,6 +701,7 @@ def clean_page_html(html: str, max_chars: int = 150_000) -> str:
     soup = BeautifulSoup(html, "html.parser")
 
     main = soup.find("main") or soup.find(attrs={"role": "main"})
+
     if main and len(str(main)) > 1000:
         soup = BeautifulSoup(str(main), "html.parser")
 
@@ -591,23 +711,35 @@ def clean_page_html(html: str, max_chars: int = 150_000) -> str:
 
     for tag in soup.find_all(True):
         new_attrs: dict = {}
+
         for attr, val in list(tag.attrs.items()):
-            if attr in _ALLOWED_ATTRS or any(attr.startswith(p) for p in _ALLOWED_PREFIXES):
+            if (
+                attr in _ALLOWED_ATTRS
+                or any(attr.startswith(p) for p in _ALLOWED_PREFIXES)
+            ):
                 new_attrs[attr] = val
+
             elif attr == "class":
                 classes = val if isinstance(val, list) else val.split()
                 kept = [c for c in classes if not _UTILITY_CLASS_RE.match(c)]
+
                 if kept:
                     new_attrs["class"] = kept
         tag.attrs = new_attrs
 
     for tag in soup.find_all(True):
-        if not tag.get_text(strip=True) and not tag.find("img") and not tag.find("a"):
+        if (
+            not tag.get_text(strip=True)
+            and not tag.find("img")
+            and not tag.find("a")
+        ):
             tag.decompose()
 
     result = str(soup)
+
     if len(result) > max_chars:
         result = result[:max_chars] + "\n<!-- TRUNCATED -->"
+
     return result
 
 
@@ -656,17 +788,22 @@ def ask_llm(prompt: str) -> tuple[str, float, dict]:
         "prompt_chars": len(prompt),
         "response_chars": len(text),
     }
+
     return text, elapsed, meta
 
 
 def extract_json(text: str) -> dict:
     """Extract JSON from LLM response, handling think tags and code fences."""
+
     if "<think>" in text:
         after = text.split("</think>")[-1].strip()
+
         if after:
             text = after
+
     if "```json" in text:
         text = text.split("```json")[1].split("```")[0]
+
     elif "```" in text:
         text = text.split("```")[1].split("```")[0]
     text = text.strip()
@@ -675,6 +812,7 @@ def extract_json(text: str) -> dict:
         return json.loads(text)
     except json.JSONDecodeError:
         pass
+
     while text.endswith("}") or text.endswith("]"):
         try:
             return json.loads(text)
@@ -687,18 +825,23 @@ def extract_json(text: str) -> dict:
 
 def resolve_json_path_raw(data, path: str):
     """Navigate a JSON path and return whatever is there (including lists/dicts)."""
+
     if not path or not data:
         return None
     try:
         current = data
+
         for part in path.replace("[", ".[").split("."):
             if not part:
                 continue
+
             if part.startswith("[") and part.endswith("]"):
                 idx = int(part[1:-1])
                 current = current[idx]
+
             else:
                 current = current[part]
+
         return current
     except (KeyError, IndexError, TypeError):
         return None
@@ -706,26 +849,38 @@ def resolve_json_path_raw(data, path: str):
 
 def resolve_json_path(data, path: str):
     """Simple JSON path resolver with type coercion for display."""
+
     if not path or not data:
         return None
     try:
         current = data
+
         for part in path.replace("[", ".[").split("."):
             if not part:
                 continue
+
             if part.startswith("[") and part.endswith("]"):
                 idx = int(part[1:-1])
                 current = current[idx]
+
             else:
                 current = current[part]
+
         if isinstance(current, (str, int, float)):
             return str(current) if not isinstance(current, str) else current
+
         elif isinstance(current, dict):
             return current.get("name", current.get("text", str(current)[:100]))
+
         elif isinstance(current, list):
             if current and isinstance(current[0], dict):
-                return ", ".join(str(item.get("name", item.get("text", ""))) for item in current[:3])
+                return ", ".join(
+                    str(item.get("name", item.get("text", "")))
+                    for item in current[:3]
+                )
+
             return ", ".join(str(x) for x in current[:3])
+
         return str(current) if current else None
     except (KeyError, IndexError, TypeError):
         return None
@@ -737,17 +892,21 @@ def execute_json_ld(intel: dict, plan: dict) -> list[dict]:
     """Extract jobs from JSON-LD JobPosting entries."""
     ext = plan["extraction"]
     jobs: list[dict] = []
+
     for entry in intel["json_ld"]:
         if not isinstance(entry, dict) or entry.get("@type") != "JobPosting":
             continue
         job: dict = {}
+
         for field in ["title", "salary", "description", "location", "url"]:
             path = ext.get(field)
+
             if not path or path == "null":
                 job[field] = None
                 continue
             job[field] = resolve_json_path(entry, path)
         jobs.append(job)
+
     return jobs
 
 
@@ -757,33 +916,47 @@ def execute_api_response(intel: dict, plan: dict) -> list[dict]:
     url_pattern = ext.get("url_pattern", "")
 
     target_data = None
+
     for resp in intel["api_responses"]:
         if url_pattern in resp.get("url", ""):
             target_data = resp.get("_raw_data")
             break
 
     if not target_data:
-        log.warning("Could not find stored API response matching: %s", url_pattern)
+        log.warning(
+            "Could not find stored API response matching: %s",
+            url_pattern,
+        )
+
         return []
 
     items_path = ext.get("items_path", "")
     items = resolve_json_path_raw(target_data, items_path)
+
     if not isinstance(items, list):
-        log.warning("items_path '%s' did not resolve to a list (got %s)", items_path, type(items).__name__)
+        log.warning(
+            "items_path '%s' did not resolve to a list (got %s)",
+            items_path, type(items).__name__,
+        )
+
         return []
 
     jobs: list[dict] = []
+
     for item in items:
         if not isinstance(item, dict):
             continue
         job: dict = {}
+
         for field in ["title", "salary", "description", "location", "url"]:
             path = ext.get(field)
+
             if not path or path == "null":
                 job[field] = None
                 continue
             job[field] = resolve_json_path(item, path)
         jobs.append(job)
+
     return jobs
 
 
@@ -791,12 +964,18 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
     """Phase 2: Send full cleaned page HTML to LLM for card detection + selector generation.
     Returns (selectors, jobs)."""
     full_html = intel.get("full_html", "")
+
     if not full_html:
         log.warning("No page HTML captured")
+
         return {}, []
 
     cleaned = clean_page_html(full_html)
-    log.info("Page HTML: %s -> %s chars", f"{len(full_html):,}", f"{len(cleaned):,}")
+    log.info(
+        "Page HTML: %s -> %s chars",
+        f"{len(full_html):,}",
+        f"{len(cleaned):,}",
+    )
 
     prompt = FULL_PAGE_SELECTOR_PROMPT.format(page_html=cleaned)
 
@@ -804,6 +983,7 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
         raw, elapsed, meta = ask_llm(prompt)
     except Exception as e:
         log.error("LLM_ERROR in Phase 2: %s", e)
+
         return {}, []
 
     log.info("Phase 2 LLM: %d chars, %.1fs", meta['response_chars'], elapsed)
@@ -812,10 +992,12 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
         selectors = extract_json(raw)
     except Exception as e:
         log.error("PARSE_ERROR in Phase 2: %s | raw: %s", e, raw[:500])
+
         return {}, []
 
     if "error" in selectors:
         log.warning("LLM: %s", selectors["error"])
+
         return selectors, []
 
     log.info("Selectors: %s", selectors)
@@ -827,15 +1009,19 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
         cards = soup.select(card_sel)
     except Exception as e:
         log.error("Invalid card selector '%s': %s", card_sel, e)
+
         return selectors, []
 
     log.info("Matched %d cards", len(cards))
 
     jobs: list[dict] = []
+
     for card in cards:
         job: dict = {}
+
         for field in ["title", "salary", "description", "location", "url"]:
             sel = selectors.get(field)
+
             if not sel or sel == "null":
                 job[field] = None
                 continue
@@ -844,11 +1030,18 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
             except Exception:
                 job[field] = None
                 continue
+
             if el:
-                job[field] = el.get("href") if field == "url" else el.get_text(strip=True)
+                job[field] = (
+                    el.get("href")
+                    if field == "url"
+                    else el.get_text(strip=True)
+                )
+
             else:
                 job[field] = None
         jobs.append(job)
+
     return selectors, jobs
 
 
@@ -873,13 +1066,22 @@ def _run_one_site(name: str, url: str) -> dict:
     cleaned_check = clean_page_html(full_html) if full_html else ""
     _captcha_signals = ["captcha", "are you a human", "verify you", "unusual requests",
                         "access denied", "please verify", "bot detection"]
-    _is_captcha = any(s in full_html.lower() for s in _captcha_signals) if full_html else False
+    _is_captcha = (
+        any(s in full_html.lower() for s in _captcha_signals)
+        if full_html
+        else False
+    )
+
     if len(cleaned_check) < 5000 and full_html and not _is_captcha:
-        log.info("Cleaned HTML only %s chars -- retrying headful...", f"{len(cleaned_check):,}")
+        log.info(
+            "Cleaned HTML only %s chars -- retrying headful...",
+            f"{len(cleaned_check):,}",
+        )
         intel = collect_page_intelligence(url, headless=False)
         collect_time = time.time() - t0
         log.info("Headful done in %.1fs | JSON-LD: %d | API: %d",
                  collect_time, len(intel["json_ld"]), len(intel["api_responses"]))
+
     elif _is_captcha:
         log.warning("CAPTCHA/rate-limit detected -- skipping headful retry")
 
@@ -891,13 +1093,17 @@ def _run_one_site(name: str, url: str) -> dict:
 
     # Step 2: Strategy selection
     briefing = format_strategy_briefing(intel)
-    log.info("[2] Phase 1: Strategy selection (%s chars briefing)", f"{len(briefing):,}")
+    log.info(
+        "[2] Phase 1: Strategy selection (%s chars briefing)",
+        f"{len(briefing):,}",
+    )
 
     prompt = STRATEGY_PROMPT.format(briefing=briefing)
     try:
         raw, elapsed, meta = ask_llm(prompt)
     except Exception as e:
         log.error("LLM_ERROR: %s", e)
+
         return {"name": name, "status": "LLM_ERROR", "error": str(e)}
 
     log.info("LLM: %d chars, %.1fs", meta["response_chars"], elapsed)
@@ -906,7 +1112,13 @@ def _run_one_site(name: str, url: str) -> dict:
         plan = extract_json(raw)
     except Exception as e:
         log.error("PARSE_ERROR: %s | raw: %s", e, raw[:500])
-        return {"name": name, "status": "PARSE_ERROR", "error": str(e), "raw": raw}
+
+        return {
+            "name": name,
+            "status": "PARSE_ERROR",
+            "error": str(e),
+            "raw": raw,
+        }
 
     strategy = plan.get("strategy", "?")
     reasoning = plan.get("reasoning", "?")
@@ -916,26 +1128,47 @@ def _run_one_site(name: str, url: str) -> dict:
     log.info("[3] Executing %s...", strategy)
     try:
         if strategy == "json_ld":
-            log.info("Extraction plan: %s", json.dumps(plan.get("extraction", {}))[:300])
+            log.info(
+                "Extraction plan: %s",
+                json.dumps(plan.get("extraction", {}))[:300],
+            )
             jobs = execute_json_ld(intel, plan)
+
         elif strategy == "api_response":
-            log.info("Extraction plan: %s", json.dumps(plan.get("extraction", {}))[:300])
+            log.info(
+                "Extraction plan: %s",
+                json.dumps(plan.get("extraction", {}))[:300],
+            )
             jobs = execute_api_response(intel, plan)
+
         elif strategy == "css_selectors":
             log.info("-> Phase 2: Generating selectors from card examples...")
             selectors, jobs = execute_css_selectors(intel)
             plan["extraction"] = selectors
+
         else:
             log.warning("Unknown strategy: %s", strategy)
             jobs = []
     except Exception as e:
         log.error("EXECUTION_ERROR: %s", e)
-        return {"name": name, "status": "EXEC_ERROR", "error": str(e), "plan": plan}
+
+        return {
+            "name": name,
+            "status": "EXEC_ERROR",
+            "error": str(e),
+            "plan": plan,
+        }
 
     # Step 4: Report
     titles = sum(1 for j in jobs if j.get("title"))
     total = len(jobs)
-    status = "PASS" if total > 0 and titles / max(total, 1) >= 0.8 else "FAIL" if total == 0 else "PARTIAL"
+    status = (
+        "PASS"
+        if total > 0 and titles / max(total, 1) >= 0.8
+        else "FAIL"
+        if total == 0
+        else "PARTIAL"
+    )
 
     urls = sum(1 for j in jobs if j.get("url"))
     salaries = sum(1 for j in jobs if j.get("salary"))
@@ -977,8 +1210,10 @@ def build_scrape_targets(
       {location_encoded} -> URL-encoded location
       {query} -> raw search query (for simple substitution)
     """
+
     if sites is None:
         sites = load_sites()
+
     if search_cfg is None:
         search_cfg = config.load_search_config()
 
@@ -997,17 +1232,30 @@ def build_scrape_targets(
         if site_type == "search" and queries:
             for query in queries:
                 expanded_url = site_url
-                expanded_url = expanded_url.replace("{query_encoded}", quote_plus(query))
-                expanded_url = expanded_url.replace("{query}", quote_plus(query))
-                expanded_url = expanded_url.replace("{location_encoded}", quote_plus(default_location))
+                expanded_url = expanded_url.replace(
+                    "{query_encoded}",
+                    quote_plus(query),
+                )
+                expanded_url = expanded_url.replace(
+                    "{query}",
+                    quote_plus(query),
+                )
+                expanded_url = expanded_url.replace(
+                    "{location_encoded}",
+                    quote_plus(default_location),
+                )
                 targets.append({
                     "name": site_name,
                     "url": expanded_url,
                     "query": query,
                 })
+
         else:
             expanded_url = site_url
-            expanded_url = expanded_url.replace("{location_encoded}", quote_plus(default_location))
+            expanded_url = expanded_url.replace(
+                "{location_encoded}",
+                quote_plus(default_location),
+            )
             targets.append({
                 "name": site_name,
                 "url": expanded_url,
@@ -1042,6 +1290,7 @@ def _run_all(
     def _process_result(r: dict, target: dict) -> None:
         nonlocal total_new, total_existing
         jobs = r.get("jobs", [])
+
         if jobs:
             new, existing = _store_jobs_filtered(conn, jobs, target["name"],
                                                   r.get("strategy", "?"),
@@ -1054,18 +1303,24 @@ def _run_all(
         # Parallel mode
         with ThreadPoolExecutor(max_workers=min(workers, len(targets))) as pool:
             future_to_target = {
-                pool.submit(_run_one_site, target["name"], target["url"]): target
+                pool.submit(
+                    _run_one_site, target["name"],
+                    target["url"],
+                ): target
                 for target in targets
             }
+
             for future in as_completed(future_to_target):
                 target = future_to_target[future]
                 r = future.result()
                 results.append(r)
                 _process_result(r, target)
+
     else:
         # Sequential mode (default)
         for i, target in enumerate(targets):
             label = target["name"]
+
             if target.get("query"):
                 label = f"{target['name']} [{target['query']}]"
             log.info("[%d/%d] %s", i + 1, len(targets), label)
@@ -1077,8 +1332,10 @@ def _run_all(
     # Summary
     for r in results:
         strategy = r.get("strategy", "?")
+
         if r["status"] in ("PASS", "PARTIAL", "FAIL"):
             detail = f"{r['total']} jobs, {r['titles']} titles, strategy={strategy}"
+
         else:
             detail = r.get("error", "")[:60]
         log.info("%-10s | %-25s | %s", r["status"], r["name"], detail)
@@ -1086,10 +1343,15 @@ def _run_all(
     passed = sum(1 for r in results if r["status"] == "PASS")
     log.info("%d/%d PASS", passed, len(results))
 
-    return {"total_new": total_new, "total_existing": total_existing,
-            "passed": passed, "total": len(results),
-            "attempted": len(results), "errors": len(results) - passed,
-            "failed": sum(r["status"] not in ("PASS", "PARTIAL") for r in results)}
+    return {
+        "total_new": total_new,
+        "total_existing": total_existing,
+        "passed": passed,
+        "total": len(results),
+        "attempted": len(results),
+        "errors": len(results) - passed,
+        "failed": sum(r["status"] not in ("PASS", "PARTIAL") for r in results),
+    }
 
 
 # -- Public entry point ------------------------------------------------------
@@ -1117,10 +1379,19 @@ def run_smart_extract(
 
     if not targets:
         log.warning("No scrape targets configured. Create config/sites.yaml and searches.yaml.")
+
         return {"total_new": 0, "total_existing": 0, "passed": 0, "total": 0}
 
-    search_sites = sum(1 for s in (sites or load_sites()) if s.get("type") == "search")
-    static_sites = sum(1 for s in (sites or load_sites()) if s.get("type") != "search")
+    search_sites = sum(
+        1
+        for s in (sites or load_sites())
+        if s.get("type") == "search"
+    )
+    static_sites = sum(
+        1
+        for s in (sites or load_sites())
+        if s.get("type") != "search"
+    )
     log.info("Sites: %d searchable, %d static | Total targets: %d (workers=%d)",
              search_sites, static_sites, len(targets), workers)
 

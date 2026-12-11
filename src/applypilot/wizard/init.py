@@ -45,12 +45,15 @@ console = Console()
 def _set_env_var(key: str, value: str) -> None:
     """Create or update a key in ~/.applypilot/.env."""
     lines: list[str] = []
+
     if ENV_PATH.exists():
         for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
+
             if not stripped or stripped.startswith("#"):
                 lines.append(line)
                 continue
+
             if line.split("=", 1)[0].strip() == key:
                 continue
             lines.append(line)
@@ -72,13 +75,19 @@ def _setup_resume() -> None:
 
     while True:
         path_str = Prompt.ask("Resume file path")
-        src = Path(path_str.strip().strip('"').strip("'")).expanduser().resolve()
+        src = Path((
+            path_str
+            .strip()
+            .strip('"')
+            .strip("'")
+        )).expanduser().resolve()
 
         if not src.exists():
             console.print(f"[red]File not found:[/red] {src}")
             continue
 
         suffix = src.suffix.lower()
+
         if suffix not in (".txt", ".pdf", ".tex"):
             console.print("[red]Unsupported format.[/red] Provide a .txt, .pdf, or .tex file.")
             continue
@@ -92,19 +101,31 @@ def _setup_resume() -> None:
                 "Plain-text version of your resume (.txt)",
                 default="",
             )
+
             if txt_path_str.strip():
-                txt_src = Path(txt_path_str.strip().strip('"').strip("'")).expanduser().resolve()
+                txt_src = Path((
+                    txt_path_str
+                    .strip()
+                    .strip('"')
+                    .strip("'")
+                )).expanduser().resolve()
+
                 if txt_src.exists():
                     shutil.copy2(txt_src, RESUME_PATH)
                     console.print(f"[green]Copied to {RESUME_PATH}[/green]")
+
                 else:
                     console.print("[yellow]File not found, skipping plain-text copy.[/yellow]")
+
         else:
             artifacts = ingest_resume_source(src)
+
             for label, path in artifacts.items():
                 console.print(f"[green]Created {label.replace('_', ' ')}:[/green] {path}")
+
             if suffix == ".tex" and RESUME_PDF_PATH.exists():
                 console.print(f"[green]Compiled LaTeX resume to:[/green] {RESUME_PDF_PATH}")
+
             elif suffix == ".tex":
                 console.print("[yellow]LaTeX source copied, but PDF compilation was skipped or failed.[/yellow]")
         break
@@ -117,26 +138,40 @@ def _setup_resume() -> None:
 def _ask_nonempty(message: str, **kwargs) -> str:
     while True:
         value = Prompt.ask(message, **kwargs).strip()
+
         if value:
             return value
         console.print("[red]A nonempty value is required.[/red]")
 
 
-def _ask_csv(message: str, default: str, choices: tuple[str, ...] = ()) -> list[str]:
+def _ask_csv(
+    message: str,
+    default: str,
+    choices: tuple[str, ...] = (),
+) -> list[str]:
     """Prompt for a nonempty list, or allow 'none' for source selections."""
+
     while True:
         raw = Prompt.ask(message, default=default).strip()
+
         if choices and raw.casefold() == "none":
             return []
         values = [value.strip() for value in raw.split(",") if value.strip()]
+
         if choices:
             values = [value.lower() for value in values]
+
             if not values or any(value not in choices for value in values):
-                console.print("Choose from " + ", ".join(choices) + ", or none.", style="red")
+                console.print(
+                    "Choose from " + ", ".join(choices) + ", or none.",
+                    style="red",
+                )
                 continue
+
         elif not values:
             console.print("[red]Enter at least one value.[/red]")
             continue
+
         return list(dict.fromkeys(values))
 
 
@@ -151,18 +186,30 @@ def _setup_profile() -> dict:
     full_name = _ask_nonempty("Full name")
     profile["personal"] = {
         "full_name": full_name,
-        "preferred_name": Prompt.ask("Preferred/nickname (leave blank to use first name)", default=""),
+        "preferred_name": Prompt.ask(
+            "Preferred/nickname (leave blank to use first name)",
+            default="",
+        ),
         "email": _ask_nonempty("Professional contact email"),
         "phone": Prompt.ask("Phone number", default=""),
         "city": _ask_nonempty("City"),
-        "province_state": Prompt.ask("Province/State (e.g. Ontario, California)", default=""),
+        "province_state": Prompt.ask(
+            "Province/State (e.g. Ontario, California)",
+            default="",
+        ),
         "country": _ask_nonempty("Country"),
         "postal_code": Prompt.ask("Postal/ZIP code", default=""),
-        "address": Prompt.ask("Street address (optional, used for form auto-fill)", default=""),
+        "address": Prompt.ask(
+            "Street address (optional, used for form auto-fill)",
+            default="",
+        ),
         "linkedin_url": Prompt.ask("LinkedIn URL", default=""),
         "github_url": Prompt.ask("GitHub URL (optional)", default=""),
         "portfolio_url": Prompt.ask("Portfolio URL (optional)", default=""),
-        "website_url": Prompt.ask("Personal website URL (optional)", default=""),
+        "website_url": Prompt.ask(
+            "Personal website URL (optional)",
+            default="",
+        ),
     }
 
     # -- Employer Portal Account --
@@ -185,7 +232,10 @@ def _setup_profile() -> dict:
     profile["work_authorization"] = {
         "legally_authorized_to_work": Confirm.ask("Are you legally authorized to work in your target country?"),
         "require_sponsorship": Confirm.ask("Will you now or in the future need sponsorship?"),
-        "work_permit_type": Prompt.ask("Work permit type (e.g. Citizen, PR, Open Work Permit — leave blank if N/A)", default=""),
+        "work_permit_type": Prompt.ask(
+            "Work permit type (e.g. Citizen, PR, Open Work Permit — leave blank if N/A)",
+            default="",
+        ),
     }
 
     # -- Employment preferences --
@@ -214,6 +264,7 @@ def _setup_profile() -> dict:
 
     # -- Compensation --
     console.print("\n[bold cyan]Compensation[/bold cyan]")
+
     while True:
         salary = IntPrompt.ask("Expected annual salary")
         minimum = IntPrompt.ask("Minimum annual salary", default=salary)
@@ -235,10 +286,19 @@ def _setup_profile() -> dict:
     # -- Experience --
     console.print("\n[bold cyan]Experience[/bold cyan]")
     current_title = Prompt.ask("Current/most recent job title", default="")
-    target_role = Prompt.ask("Target role (what you're applying for, e.g. 'Senior Backend Engineer')", default=current_title)
+    target_role = Prompt.ask(
+        "Target role (what you're applying for, e.g. 'Senior Backend Engineer')",
+        default=current_title,
+    )
     profile["experience"] = {
-        "years_of_experience_total": Prompt.ask("Years of professional experience", default=""),
-        "education_level": Prompt.ask("Highest education (e.g. Bachelor's, Master's, PhD, Self-taught)", default=""),
+        "years_of_experience_total": Prompt.ask(
+            "Years of professional experience",
+            default="",
+        ),
+        "education_level": Prompt.ask(
+            "Highest education (e.g. Bachelor's, Master's, PhD, Self-taught)",
+            default="",
+        ),
         "current_title": current_title,
         "target_role": target_role,
     }
@@ -251,7 +311,11 @@ def _setup_profile() -> dict:
     devops = Prompt.ask("DevOps & infrastructure", default="")
     tools = Prompt.ask("Tools & platforms (e.g. Docker, AWS, Git)", default="")
     profile["skills_boundary"] = {
-        "programming_languages": [s.strip() for s in langs.split(",") if s.strip()],
+        "programming_languages": [
+            s.strip()
+            for s in langs.split(",")
+            if s.strip()
+        ],
         "frameworks": [s.strip() for s in frameworks.split(",") if s.strip()],
         "databases": [s.strip() for s in databases.split(",") if s.strip()],
         "devops": [s.strip() for s in devops.split(",") if s.strip()],
@@ -261,13 +325,30 @@ def _setup_profile() -> dict:
     # -- Resume Facts (preserved truths for tailoring) --
     console.print("\n[bold cyan]Resume Facts[/bold cyan]")
     console.print("[dim]These are preserved exactly during resume tailoring — the AI will never change them.[/dim]")
-    companies = Prompt.ask("Companies to always keep (comma-separated)", default="")
-    projects = Prompt.ask("Projects to always keep (comma-separated)", default="")
+    companies = Prompt.ask(
+        "Companies to always keep (comma-separated)",
+        default="",
+    )
+    projects = Prompt.ask(
+        "Projects to always keep (comma-separated)",
+        default="",
+    )
     school = Prompt.ask("School name(s) to preserve", default="")
-    metrics = Prompt.ask("Real metrics to preserve (e.g. '99.9% uptime, 50k users')", default="")
+    metrics = Prompt.ask(
+        "Real metrics to preserve (e.g. '99.9% uptime, 50k users')",
+        default="",
+    )
     profile["resume_facts"] = {
-        "preserved_companies": [s.strip() for s in companies.split(",") if s.strip()],
-        "preserved_projects": [s.strip() for s in projects.split(",") if s.strip()],
+        "preserved_companies": [
+            s.strip()
+            for s in companies.split(",")
+            if s.strip()
+        ],
+        "preserved_projects": [
+            s.strip()
+            for s in projects.split(",")
+            if s.strip()
+        ],
         "preserved_school": school.strip(),
         "real_metrics": [s.strip() for s in metrics.split(",") if s.strip()],
     }
@@ -282,7 +363,10 @@ def _setup_profile() -> dict:
 
     # -- Availability --
     profile["availability"] = {
-        "earliest_start_date": Prompt.ask("Earliest start date", default="Immediately"),
+        "earliest_start_date": Prompt.ask(
+            "Earliest start date",
+            default="Immediately",
+        ),
     }
 
     profile["education_field_aliases"] = {}
@@ -307,8 +391,12 @@ def _setup_profile() -> dict:
     profile["application_instructions"] = []
     # Save only a validated profile.
     validate_config(profile, ProfileConfig, str(PROFILE_PATH))
-    PROFILE_PATH.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
+    PROFILE_PATH.write_text(
+        json.dumps(profile, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
     console.print(f"\n[green]Profile saved to {PROFILE_PATH}[/green]")
+
     return profile
 
 
@@ -404,6 +492,7 @@ def _setup_searches(profile: dict) -> None:
         location_preference += (
             f" Accept fully remote positions that can be performed from {country}."
         )
+
     else:
         location_preference += " Do not consider fully remote positions."
 
@@ -441,6 +530,7 @@ def _setup_ai_features() -> None:
 
     if not Confirm.ask("Enable AI-powered job scoring?", default=True):
         console.print("[dim]Discovery-only mode. You can configure AI later with [bold]applypilot init[/bold].[/dim]")
+
         return
 
     console.print(
@@ -461,18 +551,24 @@ def _setup_ai_features() -> None:
         env_lines.append("LLM_PROVIDER=gemini")
         env_lines.append(f"GEMINI_API_KEY={api_key}")
         env_lines.append(f"LLM_MODEL={model}")
+
     elif provider == "openai":
         api_key = Prompt.ask("OpenAI API key")
         model = Prompt.ask("Model", default="gpt-4o-mini")
         env_lines.append("LLM_PROVIDER=openai")
         env_lines.append(f"OPENAI_API_KEY={api_key}")
         env_lines.append(f"LLM_MODEL={model}")
+
     elif provider == "local":
-        url = Prompt.ask("Local LLM endpoint URL", default="http://localhost:8080/v1")
+        url = Prompt.ask(
+            "Local LLM endpoint URL",
+            default="http://localhost:8080/v1",
+        )
         model = Prompt.ask("Model name", default="local-model")
         env_lines.append("LLM_PROVIDER=local")
         env_lines.append(f"LLM_URL={url}")
         env_lines.append(f"LLM_MODEL={model}")
+
     elif provider == "codex":
         model = Prompt.ask("Codex model", default="gpt-5.4-mini")
         env_lines.append("LLM_PROVIDER=codex")
@@ -481,15 +577,20 @@ def _setup_ai_features() -> None:
             "[yellow]Codex selected.[/yellow] This configures scoring, tailoring, and cover letters."
         )
         ok, detail = _check_codex_login()
+
         if ok:
             console.print(f"[green]Codex login detected.[/green] {detail}")
+
         else:
             console.print(f"[yellow]Codex is not logged in yet.[/yellow] {detail}")
+
             if Confirm.ask("Run `codex login` now?", default=True):
                 subprocess.run(["codex", "login"], check=False)
                 ok, detail = _check_codex_login()
+
                 if ok:
                     console.print(f"[green]Codex login detected.[/green] {detail}")
+
                 else:
                     console.print(f"[yellow]Codex login still missing.[/yellow] {detail}")
 
@@ -528,6 +629,7 @@ def _check_codex_login() -> tuple[bool, str]:
 
     output = (proc.stdout or proc.stderr or "").strip()
     ok = proc.returncode == 0 and bool(output)
+
     return ok, output or f"exit code {proc.returncode}"
 
 
@@ -541,20 +643,36 @@ def _setup_auto_apply() -> None:
 
     if not Confirm.ask("Enable autonomous job applications?", default=True):
         console.print("[dim]You can apply manually using the tailored resumes ApplyPilot generates.[/dim]")
+
         return
 
     agent_choices = []
+
     if shutil.which("claude"):
         agent_choices.append("claude")
+
     if shutil.which("codex"):
         agent_choices.append("codex")
+
     if not agent_choices:
         agent_choices = ["claude", "codex"]
 
-    default_agent = os.environ.get("APPLYPILOT_AGENT") or ("claude" if "claude" in agent_choices else agent_choices[0])
+    default_agent = (
+        os.environ.get("APPLYPILOT_AGENT")
+        or ("claude" if "claude" in agent_choices else agent_choices[0])
+    )
+
     if default_agent not in agent_choices:
-        default_agent = "claude" if "claude" in agent_choices else agent_choices[0]
-    agent = Prompt.ask("Agent CLI", choices=agent_choices, default=default_agent)
+        default_agent = (
+            "claude"
+            if "claude" in agent_choices
+            else agent_choices[0]
+        )
+    agent = Prompt.ask(
+        "Agent CLI",
+        choices=agent_choices,
+        default=default_agent,
+    )
     _set_env_var("APPLYPILOT_AGENT", agent)
 
     model = Prompt.ask(
@@ -566,15 +684,20 @@ def _setup_auto_apply() -> None:
 
     if agent == "codex":
         ok, detail = _check_codex_login()
+
         if ok:
             console.print(f"[green]Codex login detected.[/green] {detail}")
+
         else:
             console.print(f"[yellow]Codex is not logged in yet.[/yellow] {detail}")
+
             if Confirm.ask("Run `codex login` now?", default=True):
                 subprocess.run(["codex", "login"], check=False)
+
     else:
         if shutil.which("claude"):
             console.print("[green]Claude Code CLI detected.[/green]")
+
         else:
             console.print(
                 "[yellow]Claude Code CLI not found on PATH.[/yellow]\n"
@@ -584,19 +707,27 @@ def _setup_auto_apply() -> None:
 
     # Optional: CapSolver for CAPTCHAs
     console.print("\n[dim]Some job sites use CAPTCHAs. CapSolver can handle them automatically.[/dim]")
+
     if Confirm.ask("Configure CapSolver API key? (optional)", default=False):
         capsolver_key = Prompt.ask("CapSolver API key")
+
         # Append to existing .env or create
         if ENV_PATH.exists():
             existing = ENV_PATH.read_text(encoding="utf-8")
+
             if "CAPSOLVER_API_KEY" not in existing:
                 ENV_PATH.write_text(
                     existing.rstrip() + f"\nCAPSOLVER_API_KEY={capsolver_key}\n",
                     encoding="utf-8",
                 )
+
         else:
-            ENV_PATH.write_text(f"# ApplyPilot configuration\nCAPSOLVER_API_KEY={capsolver_key}\n", encoding="utf-8")
+            ENV_PATH.write_text(
+                f"# ApplyPilot configuration\nCAPSOLVER_API_KEY={capsolver_key}\n",
+                encoding="utf-8",
+            )
         console.print("[green]CapSolver key saved.[/green]")
+
     else:
         console.print("[dim]Skipped. Add CAPSOLVER_API_KEY to .env later if needed.[/dim]")
 
@@ -647,19 +778,25 @@ def run_wizard() -> None:
     tier = get_tier()
 
     tier_lines: list[str] = []
+
     for t in range(1, 4):
         label = TIER_LABELS[t]
         cmds = ", ".join(f"[bold]{c}[/bold]" for c in TIER_COMMANDS[t])
+
         if t <= tier:
             tier_lines.append(f"  [green]✓ Tier {t} — {label}[/green]  ({cmds})")
+
         elif t == tier + 1:
             tier_lines.append(f"  [yellow]→ Tier {t} — {label}[/yellow]  ({cmds})")
+
         else:
             tier_lines.append(f"  [dim]✗ Tier {t} — {label}  ({cmds})[/dim]")
 
     unlock_hint = ""
+
     if tier == 1:
         unlock_hint = "\n[dim]To unlock Tier 2: configure an LLM provider (re-run [bold]applypilot init[/bold]).[/dim]"
+
     elif tier == 2:
         unlock_hint = "\n[dim]To unlock Tier 3: install Claude Code CLI or Codex, plus Chrome.[/dim]"
 

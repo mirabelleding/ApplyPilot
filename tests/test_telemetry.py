@@ -9,7 +9,6 @@ import pytest
 
 from applypilot import config, telemetry
 
-
 RUN_ID = "20261210_192229_183225"
 JOB = {
     "url": "https://job-boards.greenhouse.io/example/jobs/123",
@@ -27,7 +26,8 @@ def run(monkeypatch, tmp_path):
     monkeypatch.setattr(
         telemetry, "get_agent_backend",
         lambda *args, **kwargs: SimpleNamespace(
-            name="codex", model="gpt-6-luna",
+            name="codex",
+            model="gpt-6-luna",
         ),
     )
     monkeypatch.setattr(telemetry, "git_version", lambda: "abc123-dirty")
@@ -200,6 +200,9 @@ def test_invalid_reports_and_unavailable_db_do_not_break_jobs(
     assert attempt["input_tokens"] is None
     assert attempt["output_tokens"] is None
     assert attempt["usage_complete"] == 0
-    monkeypatch.setattr(config, "TELEMETRY_DB_PATH", run.parent / "missing" / "x.db")
+    monkeypatch.setattr(
+        config, "TELEMETRY_DB_PATH",
+        run.parent / "missing" / "x.db",
+    )
     assert telemetry.start_attempt(RUN_ID, 1, JOB) is None
     telemetry.finish_run(RUN_ID)

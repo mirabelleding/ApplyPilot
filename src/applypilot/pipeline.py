@@ -78,21 +78,40 @@ def _run_discover(workers: int = 1, sources: list[str] | None = None) -> dict:
         "smartextract": "run_smart_extract",
     }
     results = []
+
     for source in selected:
-        if source in ("greenhouse", "lever", "ashby") and source not in search.get("ats_sources", ["greenhouse", "lever", "ashby"]):
+        if (
+            source in ("greenhouse", "lever", "ashby")
+            and source not in search.get(
+                "ats_sources",
+                ["greenhouse", "lever", "ashby"],
+            )
+        ):
             results.append(DiscoveryResult(source, status="skipped"))
             continue
         console.print(f"  [cyan]{source} discovery...[/cyan]")
         t0 = time.monotonic()
         try:
-            runner = getattr(import_module(f"applypilot.discovery.{source}"), runners[source])
+            runner = getattr(
+                import_module(f"applypilot.discovery.{source}"),
+                runners[source],
+            )
             result = runner() if source == "jobspy" else runner(workers=workers)
-            results.append(DiscoveryResult.from_provider(source, result, time.monotonic() - t0))
+            results.append(DiscoveryResult.from_provider(
+                source, result,
+                time.monotonic() - t0,
+            ))
         except Exception:
             log.exception("%s discovery failed", source)
-            results.append(DiscoveryResult(source, errors=1, attempted=1, status="failed",
-                                           elapsed=time.monotonic() - t0))
+            results.append(DiscoveryResult(
+                source,
+                errors=1,
+                attempted=1,
+                status="failed",
+                elapsed=time.monotonic() - t0,
+            ))
     render_summary(console, results)
+
     return summarize(results)
 
 
@@ -101,9 +120,11 @@ def _run_enrich(workers: int = 1) -> dict:
     try:
         from applypilot.enrichment.detail import run_enrichment
         run_enrichment(workers=workers)
+
         return {"status": "ok"}
     except Exception as e:
         log.error("Enrichment failed: %s", e)
+
         return {"status": f"error: {e}"}
 
 
@@ -112,9 +133,11 @@ def _run_score(attempted: set[str] | None = None) -> dict:
     try:
         from applypilot.scoring.scorer import run_scoring
         result = run_scoring(attempted=attempted)
+
         return {"status": "partial" if result["errors"] else "ok", **result}
     except Exception as e:
         log.error("Scoring failed: %s", e)
+
         return {"status": f"error: {e}"}
 
 
@@ -123,9 +146,11 @@ def _run_tailor(min_score: int = 7, validation_mode: str = "normal") -> dict:
     try:
         from applypilot.scoring.tailor import run_tailoring
         run_tailoring(min_score=min_score, validation_mode=validation_mode)
+
         return {"status": "ok"}
     except Exception as e:
         log.error("Tailoring failed: %s", e)
+
         return {"status": f"error: {e}"}
 
 
@@ -134,9 +159,11 @@ def _run_cover(min_score: int = 7, validation_mode: str = "normal") -> dict:
     try:
         from applypilot.scoring.cover_letter import run_cover_letters
         run_cover_letters(min_score=min_score, validation_mode=validation_mode)
+
         return {"status": "ok"}
     except Exception as e:
         log.error("Cover letter generation failed: %s", e)
+
         return {"status": f"error: {e}"}
 
 
@@ -145,9 +172,11 @@ def _run_pdf() -> dict:
     try:
         from applypilot.scoring.pdf import batch_convert
         batch_convert()
+
         return {"status": "ok"}
     except Exception as e:
         log.error("PDF conversion failed: %s", e)
+
         return {"status": f"error: {e}"}
 
 
@@ -168,10 +197,12 @@ _STAGE_RUNNERS: dict[str, callable] = {
 
 def _resolve_stages(stage_names: list[str]) -> list[str]:
     """Resolve 'all' and validate/order stage names."""
+
     if "all" in stage_names:
         return list(STAGE_ORDER)
 
     resolved = []
+
     for name in stage_names:
         if name not in STAGE_META:
             console.print(
@@ -179,6 +210,7 @@ def _resolve_stages(stage_names: list[str]) -> list[str]:
                 f"Available: {', '.join(STAGE_ORDER)}, all"
             )
             raise SystemExit(1)
+
         if name not in resolved:
             resolved.append(name)
 
@@ -245,17 +277,28 @@ _STREAM_POLL_INTERVAL = 10
 def _count_pending(stage: str, min_score: int = 7) -> int:
     """Count pending work items for a stage."""
     sql = _PENDING_SQL.get(stage)
+
     if sql is None:
         return 0
     conn = get_connection()
     from applypilot.canonical import refresh_canonical_jobs
     refresh_canonical_jobs(conn)
+
     if stage == "pdf":
         from pathlib import Path
         rows = conn.execute("SELECT tailored_resume_path FROM jobs_work_queue WHERE tailored_resume_path LIKE '%.txt'")
-        return sum(Path(row[0]).is_file() and not Path(row[0]).with_suffix(".pdf").is_file() for row in rows)
+
+        return sum(
+            (
+                Path(row[0]).is_file()
+                and not Path(row[0]).with_suffix(".pdf").is_file()
+            )
+            for row in rows
+        )
+
     if "?" in sql:
         return conn.execute(sql, (min_score,)).fetchone()[0]
+
     return conn.execute(sql).fetchone()[0]
 
 
@@ -276,9 +319,11 @@ def _run_stage_streaming(
     """
     runner = _STAGE_RUNNERS[stage]
     kwargs: dict = {}
+
     if stage in ("tailor", "cover"):
         kwargs["min_score"] = min_score
         kwargs["validation_mode"] = validation_mode
+
     if stage in ("discover", "enrich"):
         kwargs["workers"] = workers
 
@@ -295,18 +340,21 @@ def _run_stage_streaming(
         except Exception as e:
             log.exception("Stage '%s' crashed", stage)
             tracker.mark_done(stage, {"status": f"error: {e}"})
+
         return
 
     # Scoring failures remain pending in the database, but must not be
     # attempted again until the next pipeline execution.
     attempted: set[str] = set()
     scoring_errors = 0
+
     if stage == "score":
         from applypilot.scoring.scorer import pending_score_jobs
         kwargs["attempted"] = attempted
 
     # For downstream stages: loop until upstream done + no pending work
     passes = 0
+
     while not stop_event.is_set():
         # Wait for upstream to start producing work (first pass only)
         if passes == 0 and upstream and not tracker.is_done(upstream):
@@ -324,20 +372,30 @@ def _run_stage_streaming(
             try:
                 result = runner(**kwargs)
                 passes += 1
+
                 if stage == "score":
                     scoring_errors += result.get("errors", 0)
+
                     if result.get("status", "").startswith("error:"):
                         tracker.mark_done(stage, {**result, "passes": passes})
+
                         return
             except Exception as e:
                 log.error("Stage '%s' error (pass %d): %s", stage, passes, e)
                 passes += 1
+
                 if stage == "score":
-                    tracker.mark_done(stage, {"status": f"error: {e}", "passes": passes})
+                    tracker.mark_done(
+                        stage,
+                        {"status": f"error: {e}", "passes": passes},
+                    )
+
                     return
+
         else:
             if upstream_done:
                 break
+
             if stop_event.wait(timeout=_STREAM_POLL_INTERVAL):
                 break
 
@@ -371,16 +429,23 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
 
         try:
             kwargs: dict = {}
+
             if name in ("tailor", "cover"):
                 kwargs["min_score"] = min_score
                 kwargs["validation_mode"] = validation_mode
+
             if name in ("discover", "enrich"):
                 kwargs["workers"] = workers
+
             if name == "discover":
                 kwargs["sources"] = sources
             result = runner(**kwargs)
             elapsed = time.time() - t0
-            status = result.get("status", "ok") if isinstance(result, dict) else "ok"
+            status = (
+                result.get("status", "ok")
+                if isinstance(result, dict)
+                else "ok"
+            )
 
         except Exception as e:
             elapsed = time.time() - t0
@@ -389,12 +454,14 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
             console.print(f"\n  [red]STAGE FAILED:[/red] {e}")
 
         results.append({"stage": name, "status": status, "elapsed": elapsed})
+
         if status not in ("ok", "partial", "skipped"):
             errors[name] = status
 
         console.print(f"\n  Stage '{name}' completed in {elapsed:.1f}s — {status}")
 
     total_elapsed = time.time() - pipeline_start
+
     return {"stages": results, "errors": errors, "elapsed": total_elapsed}
 
 
@@ -422,7 +489,10 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
         start_times[name] = time.time()
         t = threading.Thread(
             target=_run_stage_streaming,
-            args=(name, tracker, stop_event, min_score, workers, validation_mode, sources),
+            args=(
+                name, tracker, stop_event, min_score, workers, validation_mode,
+                sources,
+            ),
             name=f"stage-{name}",
             daemon=True,
         )
@@ -441,6 +511,7 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
     except KeyboardInterrupt:
         console.print("\n[yellow]Interrupted — stopping stages...[/yellow]")
         stop_event.set()
+
         for t in threads.values():
             t.join(timeout=10)
 
@@ -457,6 +528,7 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
         status = r.get("status", "ok")
 
         results.append({"stage": name, "status": status, "elapsed": elapsed})
+
         if status not in ("ok", "partial", "skipped"):
             errors[name] = status
 
@@ -496,6 +568,7 @@ def run_pipeline(
     from applypilot.config import load_search_config
     from applypilot.config_validation import ConfigError, validate_sources
     validate_sources(sources)
+
     if sources and "discover" not in ordered:
         raise ConfigError("--source requires the discover stage")
     load_search_config()
@@ -511,6 +584,7 @@ def run_pipeline(
     console.print(f"  Workers:    {workers}")
     console.print(f"  Validation: {validation_mode}")
     console.print(f"  Stages:     {' -> '.join(ordered)}")
+
     if "discover" in ordered:
         console.print(f"  Sources:    {', '.join(validate_sources(sources))}")
 
@@ -520,19 +594,30 @@ def run_pipeline(
 
     if dry_run:
         console.print(f"\n  [yellow]DRY RUN[/yellow] — would execute ({mode}):")
+
         for name in ordered:
             meta = STAGE_META[name]
             console.print(f"    {name:<12s}  {meta['desc']}")
         console.print(f"\n  No changes made.")
+
         return {"stages": [], "errors": {}, "elapsed": 0.0}
 
     # Execute
     if stream:
-        result = _run_streaming(ordered, min_score, workers=workers,
-                                validation_mode=validation_mode, sources=sources)
+        result = _run_streaming(
+            ordered, min_score,
+            workers=workers,
+            validation_mode=validation_mode,
+            sources=sources,
+        )
+
     else:
-        result = _run_sequential(ordered, min_score, workers=workers,
-                                 validation_mode=validation_mode, sources=sources)
+        result = _run_sequential(
+            ordered, min_score,
+            workers=workers,
+            validation_mode=validation_mode,
+            sources=sources,
+        )
 
     # Summary table
     final = get_stats()
@@ -546,7 +631,11 @@ def run_pipeline(
     }
 
     console.print(f"\n{'=' * 70}")
-    summary = Table(title="Pipeline Summary", show_header=True, header_style="bold")
+    summary = Table(
+        title="Pipeline Summary",
+        show_header=True,
+        header_style="bold",
+    )
     summary.add_column("Stage", style="bold")
     summary.add_column("Status")
     summary.add_column("Count", justify="right")

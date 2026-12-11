@@ -70,6 +70,7 @@ logger = logging.getLogger(__name__)
 # Blocked sites loaded from config/sites.yaml
 def _load_blocked():
     from applypilot.config import load_blocked_sites
+
     return load_blocked_sites()
 
 # How often to poll the DB when the queue is empty (seconds)
@@ -85,6 +86,7 @@ _claude_lock = threading.Lock()
 
 # Register cleanup on exit
 atexit.register(cleanup_on_exit)
+
 if platform.system() != "Windows":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
@@ -107,6 +109,7 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
             },
         }
     }
+
     if config.SIMPLIFY_ENABLED:
         mcp_config["mcpServers"]["simplify"] = build_simplify_mcp_config(cdp_port)
         mcp_config["mcpServers"]["playwright"]["args"].append("--caps=vision")
@@ -120,6 +123,7 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
                 "APPLYPILOT_MAIL_CONTEXT": mail_context,
             },
         }
+
     return mcp_config
 
 
@@ -165,15 +169,20 @@ def acquire_job(
         register_application_guard(conn)
         from applypilot.integrations.recruitment_mail import register_employer_guard
         register_employer_guard(
-            conn, enabled=os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true",
+            conn, enabled=(
+                os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower()
+                == "true"
+            ),
         )
         from applypilot.apply.scheduling import register_ats_guard
         register_ats_guard(conn)
 
         if target_url:
             target = resolve_target(conn, target_url)
+
             if not target:
                 conn.rollback()
+
                 return None
 
             row = conn.execute("""
@@ -208,12 +217,14 @@ def acquire_job(
             ]
 
             site_clause = ""
+
             if blocked_sites:
                 placeholders = ",".join("?" * len(blocked_sites))
                 site_clause = f"AND site NOT IN ({placeholders})"
                 params.extend(blocked_sites)
 
             url_clauses = ""
+
             if blocked_patterns:
                 url_clauses = " ".join(
                     "AND url NOT LIKE ?" for _ in blocked_patterns
@@ -250,6 +261,7 @@ def acquire_job(
 
         if not row:
             conn.rollback()
+
             return None
 
         from applypilot.config import is_manual_ats
@@ -264,6 +276,7 @@ def acquire_job(
             """, (row["url"],))
             conn.commit()
             logger.info("Skipping manual ATS: %s", row["url"][:80])
+
             return None
 
         now = datetime.now(timezone.utc).isoformat()
@@ -321,6 +334,7 @@ def mark_result(
                            apply_task_id = ?
             WHERE url = ?
         """, (now, duration_ms, task_id, url))
+
     else:
         conn.execute("""
             UPDATE jobs SET apply_status = ?,
@@ -355,6 +369,7 @@ def release_quota_job(job: dict, *, submission_uncertain: bool = False) -> None:
                             agent_id = NULL
             WHERE url = ? AND apply_status = 'in_progress'
         """, (job["url"],))
+
     else:
         conn.execute("""
             UPDATE jobs SET apply_status = ?, last_attempted_at = ?, agent_id = NULL
@@ -371,7 +386,11 @@ def _stop_for_quota(worker_id: int) -> None:
 
         _quota_exhausted.set()
         _stop_event.set()
-        peers = [proc for wid, proc in _claude_procs.items() if wid != worker_id]
+        peers = [
+            proc
+            for wid, proc in _claude_procs.items()
+            if wid != worker_id
+        ]
 
     add_event(f"[W{worker_id}] Token allowance exhausted — stopping")
 
@@ -398,6 +417,7 @@ def gen_prompt(target_url: str, min_score: int = 7,
         worker_id=worker_id,
         dry_run=dry_run,
     )
+
     if not job:
         return None
 
@@ -405,6 +425,7 @@ def gen_prompt(target_url: str, min_score: int = 7,
     resume_path = job.get("tailored_resume_path")
     txt_path = Path(resume_path).with_suffix(".txt") if resume_path else None
     resume_text = ""
+
     if txt_path and txt_path.exists():
         resume_text = txt_path.read_text(encoding="utf-8")
 
@@ -437,12 +458,14 @@ def mark_job(url: str, status: str, reason: str | None = None) -> None:
     """
     conn = get_connection()
     now = datetime.now(timezone.utc).isoformat()
+
     if status == "applied":
         conn.execute("""
             UPDATE jobs SET apply_status = 'applied', applied_at = ?,
                            apply_error = NULL, agent_id = NULL
             WHERE url = ?
         """, (now, url))
+
     else:
         conn.execute("""
             UPDATE jobs SET apply_status = ?,
@@ -468,6 +491,7 @@ def reset_failed() -> int:
         WHERE apply_status = 'failed'
     """)
     conn.commit()
+
     return cursor.rowcount
 
 
@@ -509,6 +533,7 @@ def _build_agent_command(
     mail_context: str = "",
 ) -> tuple[list[str], Path | None]:
     """Build the runtime command for the selected backend."""
+
     if backend_name == "codex":
         last_message_path = worker_dir / "last-message.txt"
         cmd = [
@@ -526,6 +551,7 @@ def _build_agent_command(
             *_make_codex_overrides(port, mail_context),
             "-",
         ]
+
         return cmd, last_message_path
 
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
@@ -555,6 +581,7 @@ def _build_agent_command(
         "--verbose",
         "-",
     ]
+
     return cmd, None
 
 # ---------------------------------------------------------------------------
@@ -632,6 +659,7 @@ def run_job(
     resume_path = job.get("tailored_resume_path")
     txt_path = Path(resume_path).with_suffix(".txt") if resume_path else None
     resume_text = ""
+
     if txt_path and txt_path.exists():
         resume_text = txt_path.read_text(encoding="utf-8")
 
@@ -652,6 +680,7 @@ def run_job(
     mail_context = build_mail_context(job)
 
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
+
     if backend.name == "claude":
         mcp_config_path.write_text(
             json.dumps(_make_mcp_config(port, mail_context)),
@@ -766,6 +795,7 @@ def run_job(
 
             for line in proc.stdout:
                 line = line.strip()
+
                 if not line:
                     continue
 
@@ -773,13 +803,17 @@ def run_job(
                     msg = json.loads(line)
                     msg_type = msg.get("type")
 
-                    if backend.name == "codex" and msg_type in {"item.started", "item.completed"}:
+                    if (
+                        backend.name == "codex"
+                        and msg_type in {"item.started", "item.completed"}
+                    ):
                         item = msg.get("item", {})
 
                         if item.get("type") == "mcp_tool_call":
                             submission_possible |= may_have_submitted(
                                 item.get("server", ""), item.get("tool", ""),
                             )
+
                         elif item.get("type") == "command_execution":
                             submission_possible = True
 
@@ -791,7 +825,9 @@ def run_job(
 
                         if isinstance(msg.get("usage"), dict):
                             record_usage(
-                                worker_id, normalize_usage(backend.name, msg["usage"]),
+                                worker_id, normalize_usage(
+                                    backend.name, msg["usage"],
+                                ),
                                 msg.get("total_cost_usd") or 0.0,
                             )
 
@@ -811,11 +847,16 @@ def run_job(
                             elif bt == "tool_use":
                                 raw_name = block.get("name", "")
                                 tool_calls += int(raw_name.startswith("mcp__"))
+
                                 if raw_name == "mcp__simplify__autofill":
                                     simplify_call_ids.add(block.get("id", ""))
+
                                 else:
                                     submission_possible |= (
-                                        may_have_submitted("playwright", raw_name.removeprefix("mcp__playwright__"))
+                                        may_have_submitted(
+                                            "playwright",
+                                            raw_name.removeprefix("mcp__playwright__"),
+                                        )
                                         if raw_name.startswith("mcp__playwright__") else True
                                     )
 
@@ -830,15 +871,19 @@ def run_job(
 
                                 if "url" in inp:
                                     desc = f"{name} {inp['url'][:60]}"
+
                                 elif "ref" in inp:
                                     desc = (
                                         f"{name} "
                                         f"{inp.get('element', inp.get('text', ''))}"
                                     )[:50]
+
                                 elif "fields" in inp:
                                     desc = f"{name} ({len(inp['fields'])} fields)"
+
                                 elif "paths" in inp:
                                     desc = f"{name} upload"
+
                                 else:
                                     desc = name
 
@@ -869,7 +914,10 @@ def run_job(
                                 )
                                 lf.write(outcome + "\n")
 
-                    elif backend.name == "codex" and msg_type == "item.completed":
+                    elif (
+                        backend.name == "codex"
+                        and msg_type == "item.completed"
+                    ):
                         item = msg.get("item", {})
                         item_type = item.get("type")
 
@@ -912,21 +960,34 @@ def run_job(
                                 last_action=desc,
                             )
 
-                            if not _quota_exhausted.is_set() and tool_calls >= config.DEFAULTS["max_tool_calls"]:
+                            if (
+                                not _quota_exhausted.is_set()
+                                and (
+                                    tool_calls
+                                    >= config.DEFAULTS["max_tool_calls"]
+                                )
+                            ):
                                 add_event(
                                     f"[W{worker_id}] Tool-call limit reached"
                                 )
                                 lf.write(
                                     f"Tool-call limit reached: {tool_calls}\n"
                                 )
-                                record_agent_reflection("", "needs_review:tool_call_limit", dry_run=dry_run)
+                                record_agent_reflection(
+                                    "",
+                                    "needs_review:tool_call_limit",
+                                    dry_run=dry_run,
+                                )
 
                                 return (
                                     "needs_review:tool_call_limit",
                                     int((time.monotonic() - start) * 1000),
                                 )
 
-                    elif backend.name == "codex" and msg_type == "turn.completed":
+                    elif (
+                        backend.name == "codex"
+                        and msg_type == "turn.completed"
+                    ):
                         telemetry.record_usage_report(
                             telemetry_attempt_id, backend.name, msg.get("usage"),
                             terminal=True,
@@ -944,9 +1005,18 @@ def run_job(
                             terminal=not msg.get("is_error"),
                         )
 
-                        if isinstance(msg.get("usage"), dict) or msg.get("total_cost_usd"):
-                            usage = normalize_usage("claude", msg.get("usage") or {})
-                            record_usage(worker_id, usage, msg.get("total_cost_usd") or 0.0)
+                        if (
+                            isinstance(msg.get("usage"), dict)
+                            or msg.get("total_cost_usd")
+                        ):
+                            usage = normalize_usage(
+                                "claude",
+                                msg.get("usage") or {},
+                            )
+                            record_usage(
+                                worker_id, usage,
+                                msg.get("total_cost_usd") or 0.0,
+                            )
                             lf.write(f"Usage: {usage.input_tokens:,} input, {usage.cached_input_tokens:,} cached, {usage.output_tokens:,} output\n")
                         final_message = msg.get("result") or ""
                         text_parts.append(final_message)
@@ -1037,13 +1107,24 @@ def run_job(
             )
 
             result = f"{status}:{reason}" if reason else status
-            record_agent_reflection(final_message, result, dry_run=dry_run, profile=profile)
+            record_agent_reflection(
+                final_message, result,
+                dry_run=dry_run,
+                profile=profile,
+            )
 
             return result, duration_ms
 
         if _quota_exhausted.is_set():
-            uncertain = submission_possible or (prompt_dispatched and not local_quota)
-            result = "usage_exhausted:submission_uncertain" if uncertain else "usage_exhausted"
+            uncertain = (
+                submission_possible
+                or (prompt_dispatched and not local_quota)
+            )
+            result = (
+                "usage_exhausted:submission_uncertain"
+                if uncertain
+                else "usage_exhausted"
+            )
 
             return result, duration_ms
 
@@ -1052,7 +1133,12 @@ def run_job(
             status="failed",
             last_action=f"no result ({elapsed}s)",
         )
-        record_agent_reflection(final_message, "failed:no_result_line", dry_run=dry_run, profile=profile)
+        record_agent_reflection(
+            final_message,
+            "failed:no_result_line",
+            dry_run=dry_run,
+            profile=profile,
+        )
 
         return "failed:no_result_line", duration_ms
 
@@ -1060,8 +1146,15 @@ def run_job(
         duration_ms = int((time.monotonic() - start) * 1000)
 
         if _quota_exhausted.is_set():
-            uncertain = submission_possible or (prompt_dispatched and not local_quota)
-            result = "usage_exhausted:submission_uncertain" if uncertain else "usage_exhausted"
+            uncertain = (
+                submission_possible
+                or (prompt_dispatched and not local_quota)
+            )
+            result = (
+                "usage_exhausted:submission_uncertain"
+                if uncertain
+                else "usage_exhausted"
+            )
 
             return result, duration_ms
 
@@ -1073,7 +1166,11 @@ def run_job(
                 status="needs_review",
                 last_action="execution_timeout",
             )
-            record_agent_reflection("", "needs_review:execution_timeout", dry_run=dry_run)
+            record_agent_reflection(
+                "",
+                "needs_review:execution_timeout",
+                dry_run=dry_run,
+            )
 
             return "needs_review:execution_timeout", duration_ms
 
@@ -1084,7 +1181,11 @@ def run_job(
             status="needs_review",
             last_action=f"ERROR: {str(e)[:25]}",
         )
-        record_agent_reflection("", "needs_review:execution_error", dry_run=dry_run)
+        record_agent_reflection(
+            "",
+            "needs_review:execution_error",
+            dry_run=dry_run,
+        )
 
         return "needs_review:execution_error", duration_ms
 
@@ -1243,21 +1344,41 @@ def worker_loop(
         if limit is not None and jobs_done >= limit:
             break
 
-        update_state(worker_id, status="idle", job_title="", company="",
-                     last_action="waiting for job", actions=0)
+        update_state(
+            worker_id,
+            status="idle",
+            job_title="",
+            company="",
+            last_action="waiting for job",
+            actions=0,
+        )
 
-        job = acquire_job(target_url=target_url, min_score=min_score,
-                          worker_id=worker_id, dry_run=dry_run,)
+        job = acquire_job(
+            target_url=target_url,
+            min_score=min_score,
+            worker_id=worker_id,
+            dry_run=dry_run,
+        )
+
         if not job:
             if not continuous:
                 add_event(f"[W{worker_id}] Queue empty")
-                update_state(worker_id, status="done", last_action="queue empty")
+                update_state(
+                    worker_id,
+                    status="done",
+                    last_action="queue empty",
+                )
                 break
             empty_polls += 1
-            update_state(worker_id, status="idle",
-                         last_action=f"polling ({empty_polls})")
+            update_state(
+                worker_id,
+                status="idle",
+                last_action=f"polling ({empty_polls})",
+            )
+
             if empty_polls == 1:
                 add_event(f"[W{worker_id}] Queue empty, polling every {POLL_INTERVAL}s...")
+
             # Use Event.wait for interruptible sleep
             if _stop_event.wait(timeout=POLL_INTERVAL):
                 break  # Stop was requested during wait
@@ -1309,7 +1430,10 @@ def worker_loop(
                 release_quota_job(job, submission_uncertain=uncertain)
 
                 if uncertain:
-                    record_application_result(worker_id, job["url"], status="needs_review")
+                    record_application_result(
+                        worker_id, job["url"],
+                        status="needs_review",
+                    )
                     add_event(f"[W{worker_id}] Submission uncertain — review required")
 
                 break
@@ -1372,6 +1496,7 @@ def worker_loop(
 
         except KeyboardInterrupt:
             release_lock(job["url"])
+
             if _stop_event.is_set():
                 break
             add_event(f"[W{worker_id}] Job skipped (Ctrl+C)")
@@ -1433,10 +1558,20 @@ def worker_loop(
                 cleanup_worker(worker_id, chrome_proc)
 
         jobs_done += 1
+
         if target_url:
             break
 
-    update_state(worker_id, status="done", last_action="token exhausted" if _quota_exhausted.is_set() else "finished")
+    update_state(
+        worker_id,
+        status="done",
+        last_action=(
+            "token exhausted"
+            if _quota_exhausted.is_set()
+            else "finished"
+        ),
+    )
+
     return applied, failed
 
 
@@ -1530,6 +1665,7 @@ def main(limit: int | None = None, target_url: str | None = None,
     def _sigint_handler(sig, frame):
         nonlocal _ctrl_c_count
         _ctrl_c_count += 1
+
         if _ctrl_c_count == 1:
             console.print("\n[yellow]Skipping current job(s)... (Ctrl+C again to STOP)[/yellow]")
             # Kill all active Claude processes to skip current jobs
@@ -1537,6 +1673,7 @@ def main(limit: int | None = None, target_url: str | None = None,
                 for wid, cproc in list(_claude_procs.items()):
                     if cproc.poll() is None:
                         _kill_process_tree(cproc.pid)
+
         else:
             console.print("\n[red bold]STOPPING[/red bold]")
             _stop_event.set()
@@ -1580,10 +1717,12 @@ def main(limit: int | None = None, target_url: str | None = None,
                     agent=agent,
                     telemetry_run_id=run_id,
                 )
+
             else:
                 # Multi-worker — distribute limit across workers
                 if limit is None:
                     limits = [None] * workers
+
                 else:
                     base, extra = divmod(limit, workers)
                     limits = [
@@ -1591,8 +1730,10 @@ def main(limit: int | None = None, target_url: str | None = None,
                         for i in range(workers)
                     ]
 
-                with ThreadPoolExecutor(max_workers=workers,
-                                        thread_name_prefix="apply-worker") as executor:
+                with ThreadPoolExecutor(
+                    max_workers=workers,
+                    thread_name_prefix="apply-worker",
+                ) as executor:
                     futures = {
                         executor.submit(
                             worker_loop,
@@ -1613,6 +1754,7 @@ def main(limit: int | None = None, target_url: str | None = None,
                     }
 
                     results: list[tuple[int, int]] = []
+
                     for future in as_completed(futures):
                         wid = futures[future]
                         try:

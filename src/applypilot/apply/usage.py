@@ -18,7 +18,11 @@ class TokenUsage:
 
     @property
     def cache_hit_rate(self) -> float:
-        return self.cached_input_tokens / self.input_tokens if self.input_tokens else 0.0
+        return (
+            self.cached_input_tokens / self.input_tokens
+            if self.input_tokens
+            else 0.0
+        )
 
 
 def normalize_usage(backend: str, usage: dict) -> TokenUsage:
@@ -34,6 +38,7 @@ def normalize_usage(backend: str, usage: dict) -> TokenUsage:
     if backend == "claude":
         cached = count("cache_read_input_tokens")
         input_tokens += cached + count("cache_creation_input_tokens")
+
     else:
         cached = min(count("cached_input_tokens"), input_tokens)
 
@@ -55,7 +60,10 @@ def _error_text(value: object) -> str:
         return value
 
     if isinstance(value, dict):
-        return "\n".join(_error_text(value.get(key)) for key in ("message", "code", "type", "error"))
+        return "\n".join(
+            _error_text(value.get(key))
+            for key in ("message", "code", "type", "error")
+        )
 
     if isinstance(value, list):
         return "\n".join(_error_text(item) for item in value)
@@ -69,8 +77,13 @@ def is_usage_exhausted(backend: str, event: dict) -> bool:
 
     if backend == "codex" and kind in {"error", "turn.failed"}:
         detail = _error_text(event)
+
     elif backend == "claude" and kind == "result" and event.get("is_error"):
-        detail = "\n".join(_error_text(event.get(key)) for key in ("error", "errors", "result"))
+        detail = "\n".join(
+            _error_text(event.get(key))
+            for key in ("error", "errors", "result")
+        )
+
     else:
         return False
 
@@ -81,7 +94,10 @@ def is_usage_exhausted_line(line: str) -> bool:
     """Fallback for explicit quota diagnostics emitted outside JSONL."""
     line = line.strip()
 
-    if not re.match(r"^(?:error\b|fatal\b|you(?:['’]ve| have| exceeded)\b|usage[_ -]limit\b|insufficient_quota\b)", line, re.I):
+    if not re.match(
+        r"^(?:error\b|fatal\b|you(?:['’]ve| have| exceeded)\b|usage[_ -]limit\b|insufficient_quota\b)",
+        line, re.I,
+    ):
         return False
 
     return bool(_QUOTA_ERROR.search(line))
@@ -96,4 +112,5 @@ _READ_ONLY_BROWSER_TOOLS = frozenset({
 
 def may_have_submitted(server: str, tool: str) -> bool:
     """Be conservative about actions that could submit an application."""
+
     return server == "playwright" and tool not in _READ_ONLY_BROWSER_TOOLS

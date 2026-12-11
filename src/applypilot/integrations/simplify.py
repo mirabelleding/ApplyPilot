@@ -11,9 +11,10 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Locator, Page, TimeoutError, sync_playwright
 
-
 Status = Literal["ready", "unconfirmed", "not_detected", "ambiguous", "failed"]
-_STATUSES = frozenset({"ready", "unconfirmed", "not_detected", "ambiguous", "failed"})
+_STATUSES = frozenset({
+    "ready", "unconfirmed", "not_detected", "ambiguous", "failed",
+})
 _REASONS = frozenset({
     "multiple_controls", "continue_enabled", "readiness_not_confirmed",
     "no_owned_controls", "browser_interaction_error", "invalid_target",
@@ -27,8 +28,14 @@ _STAGES = frozenset({
     "detect_controls", "check_readiness", "check_activation", "verify_ownership",
     "click", "poll_controls", "poll_readiness", "disconnect",
 })
-_ERROR_TYPES = frozenset({"timeout", "target_closed", "context_destroyed", "element_detached", "playwright_error"})
-_NUMERIC_DIAGNOSTICS = ("connect_ms", "elapsed_ms", "open_pages", "matching_pages", "same_path_pages")
+_ERROR_TYPES = frozenset({
+    "timeout", "target_closed", "context_destroyed", "element_detached",
+    "playwright_error",
+})
+_NUMERIC_DIAGNOSTICS = (
+    "connect_ms", "elapsed_ms", "open_pages", "matching_pages",
+    "same_path_pages",
+)
 
 
 @dataclass(frozen=True)
@@ -136,6 +143,7 @@ def inspect_controls(page: Page) -> Controls:
 
 def _error_type(error: Error) -> str:
     """Classify browser errors without exposing raw messages or page data."""
+
     if isinstance(error, TimeoutError):
         return "timeout"
 
@@ -144,7 +152,10 @@ def _error_type(error: Error) -> str:
     if "has been closed" in message or "target closed" in message:
         return "target_closed"
 
-    if "execution context was destroyed" in message or "cannot find context" in message:
+    if (
+        "execution context was destroyed" in message
+        or "cannot find context" in message
+    ):
         return "context_destroyed"
 
     if "not attached" in message or "detached" in message:
@@ -162,9 +173,15 @@ def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
 
     def outcome(status: Status, reason: str, *, ready: bool = False,
                 error_type: str | None = None) -> AutofillResult:
-        return AutofillResult(status, ready=ready, activated=activated,
-                              reason=reason, click_completed=click_completed,
-                              stage=stage, error_type=error_type)
+        return AutofillResult(
+            status,
+            ready=ready,
+            activated=activated,
+            reason=reason,
+            click_completed=click_completed,
+            stage=stage,
+            error_type=error_type,
+        )
 
     try:
         initial_url = page.url
@@ -204,7 +221,11 @@ def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
                 deadline = time.monotonic() + completion_timeout
 
             if time.monotonic() >= deadline:
-                if activated or controls.autofill is not None or controls.advance is not None:
+                if (
+                    activated
+                    or controls.autofill is not None
+                    or controls.advance is not None
+                ):
                     stage = "poll_readiness" if activated else "check_readiness"
 
                     return outcome("unconfirmed", "readiness_not_confirmed")
@@ -225,6 +246,7 @@ def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
             "verify_ownership": "ownership_check_error",
             "click": "activation_error",
         }
+
         # A failed observation after an attempted click is not proof that
         # autofill failed. Preserve the uncertain outcome without re-clicking.
         return outcome("unconfirmed" if activated else "failed",
@@ -236,7 +258,10 @@ def _same_origin_path(left: str, right: str) -> bool:
     try:
         a, b = urlsplit(left), urlsplit(right)
 
-        return (a.scheme, a.hostname, a.port, a.path) == (b.scheme, b.hostname, b.port, b.path)
+        return (
+            (a.scheme, a.hostname, a.port, a.path)
+            == (b.scheme, b.hostname, b.port, b.path)
+        )
     except ValueError:
         return False
 
@@ -250,12 +275,19 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
     result = None
 
     try:
-        valid_target = 1 <= cdp_port <= 65535 and urlsplit(page_url).scheme in {"http", "https"}
+        valid_target = (
+            1 <= cdp_port <= 65535
+            and urlsplit(page_url).scheme in {"http", "https"}
+        )
     except ValueError:
         valid_target = False
 
     if not valid_target:
-        return AutofillResult("ambiguous", reason="invalid_target", stage=stage).to_dict()
+        return AutofillResult(
+            "ambiguous",
+            reason="invalid_target",
+            stage=stage,
+        ).to_dict()
 
     stage = "start_client"
 
@@ -272,12 +304,23 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
                           if not page.is_closed()]
             urls = [(page, page.url) for page in open_pages]
             pages = [page for page, url in urls if url == page_url]
-            counts = {"open_pages": len(open_pages), "matching_pages": len(pages),
-                      "same_path_pages": sum(_same_origin_path(url, page_url) for _, url in urls)}
+            counts = {
+                "open_pages": len(open_pages),
+                "matching_pages": len(pages),
+                "same_path_pages": sum(
+                    _same_origin_path(url, page_url)
+                    for _, url in urls
+                ),
+            }
 
             if len(pages) != 1:
-                reason = "target_not_found" if not pages else "multiple_matching_targets"
+                reason = (
+                    "target_not_found"
+                    if not pages
+                    else "multiple_matching_targets"
+                )
                 result = AutofillResult("ambiguous", reason=reason, stage=stage)
+
             else:
                 result = autofill_page(pages[0])
 
@@ -290,20 +333,34 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
         if stage == "disconnect" and result is not None:
             # Cleanup cannot invalidate an already observed outcome.
             result = replace(result, cleanup_error=kind)
+
         else:
             if stage == "connect":
                 connect_ms = round((time.monotonic() - connect_started) * 1000)
 
-            reasons = {"start_client": "playwright_start_error", "connect": "cdp_connection_error",
-                       "resolve_target": "target_resolution_error"}
-            result = AutofillResult("failed", reason=reasons[stage], stage=stage, error_type=kind)
+            reasons = {
+                "start_client": "playwright_start_error",
+                "connect": "cdp_connection_error",
+                "resolve_target": "target_resolution_error",
+            }
+            result = AutofillResult(
+                "failed",
+                reason=reasons[stage],
+                stage=stage,
+                error_type=kind,
+            )
 
-    return replace(result, connect_ms=connect_ms,
-                   elapsed_ms=round((time.monotonic() - started) * 1000), **counts).to_dict()
+    return replace(
+        result,
+        connect_ms=connect_ms,
+        elapsed_ms=round((time.monotonic() - started) * 1000),
+        **counts,
+    ).to_dict()
 
 
 def _decode_outcome(value: object) -> dict | None:
     """Accept the compact structured MCP result or its JSON text representation."""
+
     if isinstance(value, str):
         try:
             return _decode_outcome(json.loads(value))
@@ -323,7 +380,9 @@ def _decode_outcome(value: object) -> dict | None:
             and type(value.get("activated")) is bool):
             return value
 
-        for key in ("structuredContent", "structured_content", "content", "text"):
+        for key in (
+            "structuredContent", "structured_content", "content", "text",
+        ):
             if (outcome := _decode_outcome(value.get(key))) is not None:
                 return outcome
 

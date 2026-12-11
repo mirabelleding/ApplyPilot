@@ -68,7 +68,9 @@ FABRICATION_WATCHLIST: set[str] = {
     "certif", "certified", "pmp", "scrum master", "aws certified",
 }
 
-REQUIRED_SECTIONS: set[str] = {"SUMMARY", "TECHNICAL SKILLS", "EXPERIENCE", "PROJECTS", "EDUCATION"}
+REQUIRED_SECTIONS: set[str] = {
+    "SUMMARY", "TECHNICAL SKILLS", "EXPERIENCE", "PROJECTS", "EDUCATION",
+}
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────
@@ -77,11 +79,14 @@ def _build_skills_set(profile: dict) -> set[str]:
     """Build the set of allowed skills from the profile's skills_boundary."""
     boundary = profile.get("skills_boundary", {})
     allowed: set[str] = set()
+
     for category in boundary.values():
         if isinstance(category, list):
             allowed.update(s.lower().strip() for s in category)
+
         elif isinstance(category, set):
             allowed.update(s.lower().strip() for s in category)
+
     return allowed
 
 
@@ -91,12 +96,17 @@ def sanitize_text(text: str) -> str:
     text = text.replace("\u2013", "-")    # en dash -> hyphen
     text = text.replace("\u201c", '"').replace("\u201d", '"')   # smart double quotes
     text = text.replace("\u2018", "'").replace("\u2019", "'")   # smart single quotes
+
     return text.strip()
 
 
 # ── JSON Field Validation ─────────────────────────────────────────────────
 
-def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dict:
+def validate_json_fields(
+    data: dict,
+    profile: dict,
+    mode: str = "normal",
+) -> dict:
     """Validate individual JSON fields from an LLM-generated tailored resume.
 
     Args:
@@ -114,9 +124,12 @@ def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dic
     warnings: list[str] = []
 
     # Required keys — always checked regardless of mode
-    for key in ("title", "summary", "skills", "experience", "projects", "education"):
+    for key in (
+        "title", "summary", "skills", "experience", "projects", "education",
+    ):
         if key not in data or not data[key]:
             errors.append(f"Missing required field: {key}")
+
     if errors:
         return {"passed": False, "errors": errors, "warnings": warnings}
 
@@ -126,9 +139,11 @@ def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dic
     # Skills: check for fabrication (always enforced)
     if isinstance(data["skills"], dict):
         skills_text = " ".join(str(v) for v in data["skills"].values()).lower()
+
         for fake in FABRICATION_WATCHLIST:
             if len(fake) <= 2:
                 continue
+
             if fake in skills_text:
                 errors.append(f"Fabricated skill: '{fake}'")
 
@@ -142,8 +157,10 @@ def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dic
                 company.lower() in str(e.get("header", "")).lower()
                 for e in data["experience"]
             )
+
             if not has_company:
                 errors.append(f"Company '{company}' missing from experience")
+
         for entry in data["experience"]:
             for b in entry.get("bullets", []):
                 all_text_parts.append(b)
@@ -156,8 +173,10 @@ def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dic
 
     # Education: preserved school must be present (always enforced)
     preserved_school = resume_facts.get("preserved_school", "")
+
     if preserved_school:
         edu = str(data.get("education", ""))
+
         if preserved_school.lower() not in edu.lower():
             errors.append(f"Education '{preserved_school}' missing")
 
@@ -166,16 +185,24 @@ def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dic
 
     # LLM self-talk is always an error regardless of mode (indicates broken output)
     found_leaks = [p for p in LLM_LEAK_PHRASES if p in all_text]
+
     if found_leaks:
         errors.append(f"LLM self-talk: '{found_leaks[0]}'")
 
     # Banned filler words — severity depends on mode
     if mode != "lenient":
-        found_banned = [w for w in BANNED_WORDS if re.search(r"\b" + re.escape(w) + r"\b", all_text)]
+        found_banned = [
+            w
+            for w in BANNED_WORDS
+            if re.search(r"\b" + re.escape(w) + r"\b", all_text)
+        ]
+
         if found_banned:
             msg = f"Banned words: {', '.join(found_banned[:5])}"
+
             if mode == "strict":
                 errors.append(msg)
+
             else:  # normal
                 warnings.append(msg)
 
@@ -184,7 +211,11 @@ def validate_json_fields(data: dict, profile: dict, mode: str = "normal") -> dic
 
 # ── Full Resume Text Validation ───────────────────────────────────────────
 
-def validate_tailored_resume(text: str, profile: dict, original_text: str = "") -> dict:
+def validate_tailored_resume(
+    text: str,
+    profile: dict,
+    original_text: str = "",
+) -> dict:
     """Programmatic validation of a tailored resume against the user's profile.
 
     Args:
@@ -205,17 +236,28 @@ def validate_tailored_resume(text: str, profile: dict, original_text: str = "") 
     # 1. Check required sections exist (flexible matching)
     section_variants: dict[str, list[str]] = {
         "SUMMARY": ["summary", "professional summary", "profile"],
-        "TECHNICAL SKILLS": ["technical skills", "skills", "tech stack", "core skills", "technologies"],
-        "EXPERIENCE": ["experience", "work experience", "professional experience"],
-        "PROJECTS": ["projects", "personal projects", "key projects", "selected projects"],
+        "TECHNICAL SKILLS": [
+            "technical skills", "skills", "tech stack", "core skills",
+            "technologies",
+        ],
+        "EXPERIENCE": [
+            "experience", "work experience",
+            "professional experience",
+        ],
+        "PROJECTS": [
+            "projects", "personal projects", "key projects",
+            "selected projects",
+        ],
         "EDUCATION": ["education", "academic background"],
     }
+
     for section, variants in section_variants.items():
         if not any(v in text_lower for v in variants):
             errors.append(f"Missing required section: {section} (or variant)")
 
     # 2. Check name preserved (warn, don't error -- we can inject it)
     full_name = personal.get("full_name", "")
+
     if full_name and full_name.lower() not in text_lower:
         warnings.append(f"Name '{full_name}' missing -- will be injected")
 
@@ -231,34 +273,46 @@ def validate_tailored_resume(text: str, profile: dict, original_text: str = "") 
 
     # 5. Check school preserved
     preserved_school = resume_facts.get("preserved_school", "")
+
     if preserved_school and preserved_school.lower() not in text_lower:
         errors.append(f"Education '{preserved_school}' missing")
 
     # 6. Check contact info preserved (warn, don't error -- we can inject)
     email = personal.get("email", "")
     phone = personal.get("phone", "")
+
     if email and email.lower() not in text_lower:
         warnings.append("Email missing -- will be injected")
+
     if phone and phone not in text:
         warnings.append("Phone missing -- will be injected")
 
     # 7. Scan TECHNICAL SKILLS section for fabricated tools
     skills_start = text_lower.find("technical skills")
-    skills_end = text_lower.find("experience", skills_start) if skills_start != -1 else -1
+    skills_end = (
+        text_lower.find("experience", skills_start)
+        if skills_start != -1
+        else -1
+    )
+
     if skills_start != -1 and skills_end != -1:
         skills_block = text_lower[skills_start:skills_end]
+
         for fake in FABRICATION_WATCHLIST:
             if len(fake) <= 2:
                 continue
+
             if fake in skills_block:
                 errors.append(f"FABRICATED SKILL in Technical Skills: '{fake}'")
 
     # 8. Scan full document for fabrication watchlist items not in original
     if original_text:
         original_lower = original_text.lower()
+
         for fake in FABRICATION_WATCHLIST:
             if len(fake) <= 2:
                 continue
+
             if fake in text_lower and fake not in original_lower:
                 warnings.append(f"New tool/skill appeared: '{fake}' (not in original)")
 
@@ -267,20 +321,28 @@ def validate_tailored_resume(text: str, profile: dict, original_text: str = "") 
         errors.append("Contains em dash or en dash.")
 
     # 10. Banned words (word-boundary matching)
-    found_banned = [w for w in BANNED_WORDS if re.search(r"\b" + re.escape(w) + r"\b", text_lower)]
+    found_banned = [
+        w
+        for w in BANNED_WORDS
+        if re.search(r"\b" + re.escape(w) + r"\b", text_lower)
+    ]
+
     if found_banned:
         errors.append(f"Banned words: {', '.join(found_banned[:5])}")
 
     # 11. LLM self-talk leak detection
     found_leaks = [p for p in LLM_LEAK_PHRASES if p in text_lower]
+
     if found_leaks:
         errors.append(f"LLM self-talk: '{found_leaks[0]}'")
 
     # 12. Duplicate section detection
     for section_name in ["summary", "experience", "education", "projects"]:
         count = text_lower.count(f"\n{section_name}\n") + text_lower.count(f"\n{section_name} \n")
+
         if text_lower.startswith(f"{section_name}\n"):
             count += 1
+
         if count > 1:
             errors.append(f"Section '{section_name}' appears {count} times.")
 
@@ -316,29 +378,40 @@ def validate_cover_letter(text: str, mode: str = "normal") -> dict:
 
     # 2. Banned words — severity depends on mode
     if mode != "lenient":
-        found = [w for w in BANNED_WORDS if re.search(r"\b" + re.escape(w) + r"\b", text_lower)]
+        found = [
+            w
+            for w in BANNED_WORDS
+            if re.search(r"\b" + re.escape(w) + r"\b", text_lower)
+        ]
+
         if found:
             msg = f"Banned words: {', '.join(found[:5])}"
+
             if mode == "strict":
                 errors.append(msg)
+
             else:  # normal
                 warnings.append(msg)
 
     # 3. Word count
     words = len(text.split())
+
     if mode == "strict" and words > 250:
         errors.append(f"Too long ({words} words). Max 250.")
+
     elif mode == "normal" and words > 275:
         warnings.append(f"Long ({words} words). Target 250.")
     # lenient: no word count check
 
     # 4. LLM self-talk — always an error regardless of mode
     found_leaks = [p for p in LLM_LEAK_PHRASES if p in text_lower]
+
     if found_leaks:
         errors.append(f"LLM self-talk: '{found_leaks[0]}'")
 
     # 5. Must start with "Dear" — always checked (preamble should have been stripped)
     stripped = text.strip()
+
     if not stripped.lower().startswith("dear"):
         errors.append("Must start with 'Dear Hiring Manager,'")
 

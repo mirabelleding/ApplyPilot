@@ -3,9 +3,18 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-DISCOVERY_SOURCES = ("jobspy", "workday", "greenhouse", "lever", "ashby", "smartextract")
+DISCOVERY_SOURCES = (
+    "jobspy", "workday", "greenhouse", "lever", "ashby", "smartextract",
+)
 ATS_SOURCES = ("greenhouse", "lever", "ashby")
 JOBSPY_SOURCES = ("linkedin", "indeed", "zip_recruiter", "glassdoor", "google", "bayt", "naukri",
                   "bdjobs", "hellowork", "seek")
@@ -32,6 +41,7 @@ class Query(_Model):
     def not_blank(cls, value):
         if not value.strip():
             raise ValueError("query must not be blank")
+
         return value
 
 
@@ -54,6 +64,7 @@ class ScoreWeights(_Model):
     def nonzero(self):
         if self.suitability + self.desirability <= 0:
             raise ValueError("at least one scoring weight must be positive")
+
         return self
 
 
@@ -92,8 +103,10 @@ class SearchConfig(_Model):
         for value in values:
             if value in ATS_SOURCES:
                 raise ValueError(f"{value} belongs under ats_sources, not sites")
+
             if value not in JOBSPY_SOURCES:
                 raise ValueError("unsupported JobSpy source; choose from " + ", ".join(JOBSPY_SOURCES))
+
         return values
 
     @field_validator("ats_sources")
@@ -101,6 +114,7 @@ class SearchConfig(_Model):
     def valid_ats_sources(cls, values):
         if any(value not in ATS_SOURCES for value in values):
             raise ValueError("ATS sources must be greenhouse, lever or ashby")
+
         return values
 
 
@@ -121,8 +135,14 @@ class Compensation(_Model):
     @model_validator(mode="after")
     def ordered_range(self):
         lo, mid, hi = self.salary_range_min, self.salary_expectation, self.salary_range_max
-        if mid < 0 or (lo is not None and not 0 <= lo <= mid) or (hi is not None and hi < mid):
+
+        if (
+            mid < 0
+            or (lo is not None and not 0 <= lo <= mid)
+            or (hi is not None and hi < mid)
+        ):
             raise ValueError("salary expectation must be within the nonnegative salary range")
+
         return self
 
 
@@ -163,8 +183,13 @@ class EmployerRegistry(_Model):
     @classmethod
     def safe_slugs(cls, value):
         import re
-        if any(not re.fullmatch(r"[A-Za-z0-9_.-]+", slug) or slug in {".", ".."} for slug in value):
+
+        if any(
+            not re.fullmatch(r"[A-Za-z0-9_.-]+", slug) or slug in {".", ".."}
+            for slug in value
+        ):
             raise ValueError("board slugs must contain only letters, digits, dots, underscores and hyphens")
+
         return value
 
 
@@ -185,10 +210,16 @@ def validate_config(data: Any, model: type[BaseModel], label: str) -> dict:
     except ValidationError as exc:
         # Pydantic's normal error string includes input values, potentially credentials.
         details = []
-        for error in exc.errors(include_url=False, include_input=False, include_context=False):
+
+        for error in exc.errors(
+            include_url=False,
+            include_input=False,
+            include_context=False,
+        ):
             loc = ".".join(str(part) for part in error["loc"]) or "root"
             details.append(f"{loc}: {error['msg']}")
         raise ConfigError(f"{label}: " + "; ".join(details)) from None
+
     return data
 
 
@@ -196,6 +227,8 @@ def validate_sources(sources: list[str] | None) -> tuple[str, ...]:
     if not sources:
         return DISCOVERY_SOURCES
     invalid = set(sources) - set(DISCOVERY_SOURCES)
+
     if invalid:
         raise ConfigError("Unknown discovery source. Choose from " + ", ".join(DISCOVERY_SOURCES))
+
     return tuple(source for source in DISCOVERY_SOURCES if source in sources)

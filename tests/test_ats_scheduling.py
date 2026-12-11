@@ -7,7 +7,11 @@ from applypilot.apply.scheduling import ats_provider, register_ats_guard
 
 
 @pytest.mark.parametrize(("url", "application_url", "expected"), [
-    ("https://www.linkedin.com/jobs/view/1", "https://job-boards.greenhouse.io/a/jobs/1", "greenhouse"),
+    (
+        "https://www.linkedin.com/jobs/view/1",
+        "https://job-boards.greenhouse.io/a/jobs/1",
+        "greenhouse",
+    ),
     ("https://boards.eu.greenhouse.io/b/jobs/2", None, "greenhouse"),
     ("https://jobs.lever.co/a/1", None, "lever"),
     ("https://jobs.eu.lever.co/b/2", None, "lever"),
@@ -16,7 +20,11 @@ from applypilot.apply.scheduling import ats_provider, register_ats_guard
     ("https://a.icims.com/jobs/1", None, "icims"),
     ("https://greenhouse.io.example.com/a", None, "unknown"),
     ("https://jobs.example.com/a", None, "unknown"),
-    ("https://boards.greenhouse.io/a/jobs/1", "https://jobs.example.com/a", "unknown"),
+    (
+        "https://boards.greenhouse.io/a/jobs/1",
+        "https://jobs.example.com/a",
+        "unknown",
+    ),
     (None, None, "unknown"),
     ("http://[invalid", None, "unknown"),
 ])
@@ -41,7 +49,11 @@ def _claim(path):
         """).fetchone()
 
         if row:
-            conn.execute("UPDATE jobs SET apply_status = 'in_progress' WHERE url = ?", row)
+            conn.execute(
+                "UPDATE jobs SET apply_status = 'in_progress' WHERE url = ?",
+                row,
+            )
+
             return row[0]
 
         return None
@@ -69,8 +81,15 @@ def test_atomic_capacity_and_release(tmp_path):
     assert _claim(path) is None
 
     with _connect(path) as conn:
-        active_greenhouse = next(url for url in claimed if url and ats_provider(url) == "greenhouse")
-        conn.execute("UPDATE jobs SET apply_status = 'human_required' WHERE url = ?", (active_greenhouse,))
+        active_greenhouse = next(
+            url
+            for url in claimed
+            if url and ats_provider(url) == "greenhouse"
+        )
+        conn.execute(
+            "UPDATE jobs SET apply_status = 'human_required' WHERE url = ?",
+            (active_greenhouse,),
+        )
 
     next_url = _claim(path)
     assert next_url != active_greenhouse

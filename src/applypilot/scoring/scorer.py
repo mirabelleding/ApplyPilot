@@ -132,6 +132,7 @@ def _parse_score_response(response: str, scoring: dict) -> dict:
 
     for line in response.splitlines():
         key, sep, value = line.partition(":")
+
         if sep:
             fields[key.strip()] = value.strip()
 
@@ -200,18 +201,22 @@ def score_job(
             max_tokens=512,
             temperature=0.2,
         )
+
         return _parse_score_response(response, scoring)
 
     except Exception as e:
         log.error("Error scoring job '%s': %s", job.get("title", "?"), e)
+
         return None
 
 
 def pending_score_jobs(conn, attempted: set[str] | None = None) -> list:
     """Return pending jobs not yet attempted in this pipeline execution."""
     jobs = get_jobs_by_stage(conn=conn, stage="pending_score", limit=0)
+
     if attempted is not None:
         jobs = [job for job in jobs if job["url"] not in attempted]
+
     return jobs
 
 
@@ -231,19 +236,24 @@ def run_scoring(
 
     from applypilot.canonical import is_current_work_item, refresh_canonical_jobs
     refresh_canonical_jobs(conn)
+
     if rescore:
         jobs = conn.execute(
             "SELECT * FROM jobs_work_queue WHERE full_description IS NOT NULL"
         ).fetchall()
+
         if attempted is not None:
             jobs = [job for job in jobs if job["url"] not in attempted]
+
     else:
         jobs = pending_score_jobs(conn, attempted)
+
     if limit > 0:
         jobs = jobs[:limit]
 
     if not jobs:
         log.info("No unscored jobs with descriptions found.")
+
         return {"scored": 0, "errors": 0, "elapsed": 0.0, "distribution": []}
 
     log.info("Scoring %d jobs sequentially...", len(jobs))
@@ -252,11 +262,14 @@ def run_scoring(
 
     for completed, row in enumerate(jobs, 1):
         job = dict(row)
+
         if not is_current_work_item(conn, job["url"]):
             continue
+
         if attempted is not None:
             attempted.add(job["url"])
         result = score_job(resume_text, job, scoring)
+
         if result is None:
             errors += 1
             continue

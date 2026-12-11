@@ -54,6 +54,7 @@ def _kill_process_tree(pid: int) -> None:
                 stderr=subprocess.DEVNULL,
                 timeout=10,
             )
+
         else:
             # Unix: kill entire process group
             import os
@@ -66,7 +67,11 @@ def _kill_process_tree(pid: int) -> None:
                 except (ProcessLookupError, PermissionError):
                     pass
     except Exception:
-        logger.debug("Failed to kill process tree for PID %d", pid, exc_info=True)
+        logger.debug(
+            "Failed to kill process tree for PID %d",
+            pid,
+            exc_info=True,
+        )
 
 
 def _kill_on_port(port: int) -> None:
@@ -78,25 +83,37 @@ def _kill_on_port(port: int) -> None:
         if platform.system() == "Windows":
             result = subprocess.run(
                 ["netstat", "-ano", "-p", "TCP"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
+
             for line in result.stdout.splitlines():
                 if f":{port}" in line and "LISTENING" in line:
                     pid = line.strip().split()[-1]
+
                     if pid.isdigit():
                         _kill_process_tree(int(pid))
+
         else:
             # macOS / Linux
             result = subprocess.run(
                 ["lsof", "-ti", f":{port}"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True,
+                text=True,
+                timeout=10,
             )
+
             for pid_str in result.stdout.strip().splitlines():
                 pid_str = pid_str.strip()
+
                 if pid_str.isdigit():
                     _kill_process_tree(int(pid_str))
     except FileNotFoundError:
-        logger.debug("Port-kill tool not found (netstat/lsof) for port %d", port)
+        logger.debug(
+            "Port-kill tool not found (netstat/lsof) for port %d",
+            port,
+        )
     except Exception:
         logger.debug("Failed to kill process on port %d", port, exc_info=True)
 
@@ -119,18 +136,22 @@ def setup_worker_profile(worker_id: int) -> Path:
         Path to the worker's Chrome user-data directory.
     """
     profile_dir = config.CHROME_WORKER_DIR / f"worker-{worker_id}"
+
     if (profile_dir / "Default").exists():
         return profile_dir  # Already initialized
 
     # Find a source: prefer existing worker (has session cookies), else user profile
     source: Path | None = None
+
     for wid in range(10):
         if wid == worker_id:
             continue
         candidate = config.CHROME_WORKER_DIR / f"worker-{wid}"
+
         if (candidate / "Default").exists():
             source = candidate
             break
+
     if source is None:
         source = config.get_chrome_user_data()
 
@@ -159,6 +180,7 @@ def setup_worker_profile(worker_id: int) -> Path:
                         "Cache", "Code Cache", "GPUCache", "Service Worker",
                     ),
                 )
+
             else:
                 shutil.copy2(str(item), str(dst))
         except (PermissionError, OSError):
@@ -174,6 +196,7 @@ def _suppress_restore_nag(profile_dir: Path) -> None:
     'Restore pages?' prompt on next launch. This patches it out.
     """
     prefs_file = profile_dir / "Default" / "Preferences"
+
     if not prefs_file.exists():
         return
 
@@ -240,6 +263,7 @@ def launch_chrome(
     Returns:
         subprocess.Popen handle for the Chrome process.
     """
+
     if port is None:
         port = BASE_CDP_PORT + worker_id
 
@@ -272,6 +296,7 @@ def launch_chrome(
         "--deny-permission-prompts",
         "--disable-notifications",
     ]
+
     if headless:
         cmd.append("--headless=new")
 
@@ -326,6 +351,7 @@ def launch_chrome(
 def cleanup_worker(worker_id: int, process: subprocess.Popen | None,
                    port: int | None = None, *, graceful: bool = True) -> None:
     """Close Chrome gracefully to persist cookies; force cleanup on failure."""
+
     if process and process.poll() is None:
         if graceful:
             port = port if port is not None else BASE_CDP_PORT + worker_id
@@ -339,11 +365,16 @@ def cleanup_worker(worker_id: int, process: subprocess.Popen | None,
                     browser.new_browser_cdp_session().send("Browser.close")
             except Exception:
                 # CDP can disconnect before acknowledging Browser.close.
-                logger.debug("[worker-%d] Chrome close request ended", worker_id, exc_info=True)
+                logger.debug(
+                    "[worker-%d] Chrome close request ended",
+                    worker_id,
+                    exc_info=True,
+                )
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 _kill_process_tree(process.pid)
+
         else:
             _kill_process_tree(process.pid)
     with _chrome_lock:
@@ -382,9 +413,11 @@ def reset_worker_dir(worker_id: int) -> Path:
         Path to the clean worker directory.
     """
     worker_dir = config.APPLY_WORKER_DIR / f"worker-{worker_id}"
+
     if worker_dir.exists():
         shutil.rmtree(str(worker_dir), ignore_errors=True)
     worker_dir.mkdir(parents=True, exist_ok=True)
+
     return worker_dir
 
 

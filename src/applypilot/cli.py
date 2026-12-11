@@ -118,11 +118,26 @@ def run(
             "Defaults to 'all' if omitted."
         ),
     ),
-    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for tailor/cover stages."),
-    workers: int = typer.Option(1, "--workers", "-w", help="Parallel threads for discovery/enrichment stages."),
-    stream: bool = typer.Option(False, "--stream", help="Run stages concurrently (streaming mode)."),
-    source: Optional[list[str]] = typer.Option(None, "--source", help="Discovery provider; repeat to select multiple."),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Preview stages without executing."),
+    min_score: int = typer.Option(
+        7, "--min-score",
+        help="Minimum fit score for tailor/cover stages.",
+    ),
+    workers: int = typer.Option(
+        1, "--workers", "-w",
+        help="Parallel threads for discovery/enrichment stages.",
+    ),
+    stream: bool = typer.Option(
+        False, "--stream",
+        help="Run stages concurrently (streaming mode).",
+    ),
+    source: Optional[list[str]] = typer.Option(
+        None, "--source",
+        help="Discovery provider; repeat to select multiple.",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="Preview stages without executing.",
+    ),
     validation: str = typer.Option(
         "normal",
         "--validation",
@@ -154,6 +169,7 @@ def run(
     from applypilot.config_validation import ConfigError, validate_sources
     try:
         validate_sources(source)
+
         if source and "discover" not in stage_list and "all" not in stage_list:
             raise ConfigError("--source requires the discover stage")
         load_search_config()
@@ -163,12 +179,14 @@ def run(
 
     # Gate AI stages behind Tier 2
     llm_stages = {"score", "tailor", "cover"}
+
     if any(s in stage_list for s in llm_stages) or "all" in stage_list:
         from applypilot.config import check_tier
         check_tier(2, "AI scoring/tailoring")
 
     # Validate the --validation flag value
     valid_modes = ("strict", "normal", "lenient")
+
     if validation not in valid_modes:
         console.print(
             f"[red]Invalid --validation value:[/red] '{validation}'. "
@@ -192,22 +210,71 @@ def run(
 
 @app.command()
 def apply(
-    limit: Optional[int] = typer.Option(None, "--limit", "-l", min=1, help="Maximum application attempts. Defaults to unlimited.",),
-    workers: int = typer.Option(1, "--workers", "-w", help="Number of parallel browser workers."),
-    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for job selection."),
-    model: Optional[str] = typer.Option(None, "--model", "-m", help="Agent model name. Defaults depend on backend."),
-    agent: str = typer.Option("auto", "--agent", help="Auto-apply backend: auto, claude, or codex."),
-    continuous: bool = typer.Option(False, "--continuous", "-c", help="Run forever, polling for new jobs."),
-    dry_run: bool = typer.Option(False, "--dry-run", help="Preview actions without submitting."),
-    headless: bool = typer.Option(False, "--headless", help="Run browsers in headless mode."),
-    show_log: bool = typer.Option(False, "--show-log", help="Display terminal logging output."),
-    url: Optional[str] = typer.Option(None, "--url", help="Apply to a specific job URL."),
-    gen: bool = typer.Option(False, "--gen", help="Generate prompt file for manual debugging instead of running."),
-    mark_applied: Optional[str] = typer.Option(None, "--mark-applied", help="Manually mark a job URL as applied."),
-    mark_failed: Optional[str] = typer.Option(None, "--mark-failed", help="Manually mark a job URL as failed (provide URL)."),
-    fail_reason: Optional[str] = typer.Option(None, "--fail-reason", help="Reason for --mark-failed."),
-    reset_failed: bool = typer.Option(False, "--reset-failed", help="Reset all failed jobs for retry."),
-    save_page: bool = typer.Option(False, "--save-page", help="Save the final application review page for diagnostics.",),
+    limit: Optional[int] = typer.Option(
+        None, "--limit", "-l",
+        min=1,
+        help="Maximum application attempts. Defaults to unlimited.",
+    ),
+    workers: int = typer.Option(
+        1, "--workers", "-w",
+        help="Number of parallel browser workers.",
+    ),
+    min_score: int = typer.Option(
+        7, "--min-score",
+        help="Minimum fit score for job selection.",
+    ),
+    model: Optional[str] = typer.Option(
+        None, "--model", "-m",
+        help="Agent model name. Defaults depend on backend.",
+    ),
+    agent: str = typer.Option(
+        "auto", "--agent",
+        help="Auto-apply backend: auto, claude, or codex.",
+    ),
+    continuous: bool = typer.Option(
+        False, "--continuous", "-c",
+        help="Run forever, polling for new jobs.",
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run",
+        help="Preview actions without submitting.",
+    ),
+    headless: bool = typer.Option(
+        False, "--headless",
+        help="Run browsers in headless mode.",
+    ),
+    show_log: bool = typer.Option(
+        False, "--show-log",
+        help="Display terminal logging output.",
+    ),
+    url: Optional[str] = typer.Option(
+        None, "--url",
+        help="Apply to a specific job URL.",
+    ),
+    gen: bool = typer.Option(
+        False, "--gen",
+        help="Generate prompt file for manual debugging instead of running.",
+    ),
+    mark_applied: Optional[str] = typer.Option(
+        None, "--mark-applied",
+        help="Manually mark a job URL as applied.",
+    ),
+    mark_failed: Optional[str] = typer.Option(
+        None, "--mark-failed",
+        help="Manually mark a job URL as failed (provide URL).",
+    ),
+    fail_reason: Optional[str] = typer.Option(
+        None, "--fail-reason",
+        help="Reason for --mark-failed.",
+    ),
+    reset_failed: bool = typer.Option(
+        False, "--reset-failed",
+        help="Reset all failed jobs for retry.",
+    ),
+    save_page: bool = typer.Option(
+        False, "--save-page",
+        help="Save the final application review page for diagnostics.",
+    ),
 ) -> None:
     """Launch auto-apply to submit job applications."""
     _bootstrap()
@@ -222,18 +289,21 @@ def apply(
         from applypilot.apply.launcher import mark_job
         mark_job(mark_applied, "applied")
         console.print(f"[green]Marked as applied:[/green] {mark_applied}")
+
         return
 
     if mark_failed:
         from applypilot.apply.launcher import mark_job
         mark_job(mark_failed, "failed", reason=fail_reason)
         console.print(f"[yellow]Marked as failed:[/yellow] {mark_failed} ({fail_reason or 'manual'})")
+
         return
 
     if reset_failed:
         from applypilot.apply.launcher import reset_failed as do_reset
         count = do_reset()
         console.print(f"[green]Reset {count} failed job(s) for retry.[/green]")
+
         return
 
     # --- Full apply mode ---
@@ -262,7 +332,11 @@ def apply(
     from applypilot.config_validation import ConfigError
     try:
         profile = load_profile()
-        if any(profile.get(key) is None for key in ("personal", "work_authorization", "compensation")):
+
+        if any(
+            profile.get(key) is None
+            for key in ("personal", "work_authorization", "compensation")
+        ):
             raise ConfigError("profile.json: auto-apply requires personal, work_authorization and compensation")
         load_search_config()
     except ConfigError as exc:
@@ -277,6 +351,7 @@ def apply(
         ready = conn.execute(
             "SELECT COUNT(*) FROM jobs_work_queue WHERE tailored_resume_path IS NOT NULL AND applied_at IS NULL"
         ).fetchone()[0]
+
         if ready == 0:
             console.print(
                 "[red]No tailored resumes ready.[/red]\n"
@@ -287,6 +362,7 @@ def apply(
     if gen:
         from applypilot.apply.launcher import build_manual_command, gen_prompt
         target = url or ""
+
         if not target:
             console.print("[red]--gen requires --url to specify which job.[/red]")
             raise typer.Exit(code=1)
@@ -297,17 +373,27 @@ def apply(
             agent=backend.name,
             dry_run=dry_run,
         )
+
         if not prompt_file:
             console.print("[red]No matching job found for that URL.[/red]")
             raise typer.Exit(code=1)
         console.print(f"[green]Wrote prompt to:[/green] {prompt_file}")
         console.print("\n[bold]Run manually:[/bold]")
-        console.print(f"  {build_manual_command(agent=backend.name, model=backend.model, worker_id=0, prompt_file=prompt_file)}")
+        command = build_manual_command(
+            agent=backend.name,
+            model=backend.model,
+            worker_id=0,
+            prompt_file=prompt_file,
+        )
+        console.print(f"  {command}")
+
         return
 
     from applypilot.apply.launcher import main as apply_main
+
     if backend.name == "codex":
         ok, detail = codex_login_ok()
+
         if not ok:
             console.print(f"[yellow]Codex login status:[/yellow] {detail}")
 
@@ -319,6 +405,7 @@ def apply(
     console.print(f"  Headless: {headless}")
     console.print(f"  Dry run:  {dry_run}")
     console.print(f"  Save page: {save_page}")
+
     if url:
         console.print(f"  Target:   {url}")
     console.print()
@@ -380,7 +467,10 @@ def status(
     show_sources: bool = typer.Option(
         False, "--show-sources", help="Display job counts by discovery source."
     ),
-    min_score: int = typer.Option(7, "--min-score", help="Minimum fit score for readiness counts."),
+    min_score: int = typer.Option(
+        7, "--min-score",
+        help="Minimum fit score for readiness counts.",
+    ),
 ) -> None:
     """Show pipeline statistics from the database."""
     _bootstrap()
@@ -419,7 +509,10 @@ def status(
         summary.add_section()
         summary.add_row("Tailoring", "", style="bold sky_blue2")
         summary.add_row("Tailored resumes", str(stats["tailored"]))
-        summary.add_row(f"Pending tailoring ({min_score}+)", str(stats["untailored_eligible"]))
+        summary.add_row(
+            f"Pending tailoring ({min_score}+)",
+            str(stats["untailored_eligible"]),
+        )
         summary.add_row("Cover letters", str(stats["with_cover_letter"]))
 
     summary.add_section()
@@ -472,7 +565,11 @@ def status(
 
     # By site
     if show_sources and stats["by_site"]:
-        site_table = Table(title="\nJobs by Source", show_header=True, header_style="bold magenta")
+        site_table = Table(
+            title="\nJobs by Source",
+            show_header=True,
+            header_style="bold magenta",
+        )
         site_table.add_column("Site")
         site_table.add_column("Count", justify="right")
 
@@ -495,7 +592,12 @@ def dashboard() -> None:
 
 
 @app.command()
-def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Probe public ATS boards without modifying jobs.")) -> None:
+def doctor(
+    check_boards: bool = typer.Option(
+        False, "--check-boards",
+        help="Probe public ATS boards without modifying jobs.",
+    ),
+) -> None:
     """Check your setup and diagnose missing requirements."""
     import shutil
 
@@ -530,18 +632,34 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
             results.append(("profile.json", ok_mark, str(PROFILE_PATH)))
         except ConfigError as exc:
             results.append(("profile.json", fail_mark, str(exc)))
+
     else:
-        results.append(("profile.json", fail_mark, "Run 'applypilot init' to create"))
+        results.append((
+            "profile.json", fail_mark,
+            "Run 'applypilot init' to create",
+        ))
 
     # Resume
     if RESUME_PATH.exists():
         results.append(("resume.txt", ok_mark, str(RESUME_PATH)))
+
     elif RESUME_TEX_PATH.exists():
-        results.append(("resume.txt", warn_mark, "Only LaTeX source found — text is derived automatically"))
+        results.append((
+            "resume.txt", warn_mark,
+            "Only LaTeX source found — text is derived automatically",
+        ))
+
     elif RESUME_PDF_PATH.exists():
-        results.append(("resume.txt", warn_mark, "Only PDF found — plain-text needed for AI stages"))
+        results.append((
+            "resume.txt", warn_mark,
+            "Only PDF found — plain-text needed for AI stages",
+        ))
+
     else:
-        results.append(("resume.txt", fail_mark, "Run 'applypilot init' to add your resume"))
+        results.append((
+            "resume.txt", fail_mark,
+            "Run 'applypilot init' to add your resume",
+        ))
 
     if RESUME_TEX_PATH.exists():
         results.append(("resume.tex", ok_mark, str(RESUME_TEX_PATH)))
@@ -555,8 +673,12 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
             results.append(("searches.yaml", ok_mark, str(SEARCH_CONFIG_PATH)))
         except ConfigError as exc:
             results.append(("searches.yaml", fail_mark, str(exc)))
+
     else:
-        results.append(("searches.yaml", warn_mark, "Will use example config — run 'applypilot init'"))
+        results.append((
+            "searches.yaml", warn_mark,
+            "Will use example config — run 'applypilot init'",
+        ))
 
     from applypilot.config import DEFAULTS
     from applypilot.config_validation import ConfigError, ExecutionSettings, validate_config
@@ -566,17 +688,25 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
         results.append(("Execution defaults", ok_mark, "Validated"))
     except ConfigError as exc:
         results.append(("Execution defaults", fail_mark, str(exc)))
+
     for provider in ("greenhouse", "lever", "ashby"):
         try:
             count = len(load_employers(provider))
-            results.append((f"{provider} registry", ok_mark, f"{count} enabled boards"))
+            results.append((
+                f"{provider} registry",
+                ok_mark,
+                f"{count} enabled boards",
+            ))
         except ConfigError as exc:
             results.append((f"{provider} registry", fail_mark, str(exc)))
 
     # jobspy (discovery dep installed separately)
     try:
         import jobspy  # noqa: F401
-        results.append(("python-jobspy", ok_mark, "Job board scraping available"))
+        results.append((
+            "python-jobspy", ok_mark,
+            "Job board scraping available",
+        ))
     except ImportError:
         results.append(("python-jobspy", warn_mark,
                         "pip install --no-deps python-jobspy && pip install pydantic tls-client requests markdownify regex"))
@@ -585,58 +715,100 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
     import os
     provider = get_llm_provider()
     model = os.environ.get("LLM_MODEL", "")
+
     if provider == "gemini":
-        results.append(("LLM provider", ok_mark, f"Gemini ({model or 'gemini-2.0-flash'})"))
+        results.append((
+            "LLM provider", ok_mark,
+            f"Gemini ({model or 'gemini-2.0-flash'})",
+        ))
+
     elif provider == "openai":
-        results.append(("LLM provider", ok_mark, f"OpenAI ({model or 'gpt-4o-mini'})"))
+        results.append((
+            "LLM provider", ok_mark,
+            f"OpenAI ({model or 'gpt-4o-mini'})",
+        ))
+
     elif provider == "local":
-        results.append(("LLM provider", ok_mark, f"Local: {os.environ.get('LLM_URL')}"))
+        results.append((
+            "LLM provider", ok_mark,
+            f"Local: {os.environ.get('LLM_URL')}",
+        ))
+
     elif provider == "codex":
         ok, detail = codex_login_status()
+
         if ok:
-            results.append(("LLM provider", ok_mark, f"Codex ({model or 'gpt-5.4-mini'})"))
+            results.append((
+                "LLM provider", ok_mark,
+                f"Codex ({model or 'gpt-5.4-mini'})",
+            ))
             results.append(("Codex login", ok_mark, detail))
+
         else:
-            results.append(("LLM provider", fail_mark, "Codex selected but not logged in"))
+            results.append((
+                "LLM provider", fail_mark,
+                "Codex selected but not logged in",
+            ))
             results.append(("Codex login", fail_mark, detail))
+
     else:
         results.append(("LLM provider", fail_mark,
                         "Set LLM_PROVIDER in ~/.applypilot/.env (run 'applypilot init')"))
 
     # --- Tier 3 checks ---
     import os
+
     if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
         try:
             from applypilot.integrations.gmail_mcp import mailbox_status
             info = mailbox_status()
             status = info.get("status", "gmail_unavailable")
-            results.append(("Gmail mailbox", ok_mark if status == "ok" else warn_mark, status))
+            results.append((
+                "Gmail mailbox",
+                ok_mark if status == "ok" else warn_mark,
+                status,
+            ))
         except ImportError:
-            results.append(("Gmail dependencies", fail_mark, "Install with pip install -e '.[gmail]'"))
+            results.append((
+                "Gmail dependencies", fail_mark,
+                "Install with pip install -e '.[gmail]'",
+            ))
         except Exception:
             results.append(("Gmail mailbox", warn_mark, "gmail_unavailable"))
+
     else:
         results.append(("Gmail integration", warn_mark, "Disabled"))
 
     backend = get_agent_backend()
     results.append(("Agent backend", ok_mark, backend))
+
     if backend == "codex":
         from applypilot.config import codex_login_status
         codex_bin = shutil.which("codex")
+
         if codex_bin:
             ok, detail = codex_login_status()
+
             if ok:
                 results.append(("Codex CLI", ok_mark, codex_bin))
                 results.append(("Codex login", ok_mark, detail))
+
             else:
                 results.append(("Codex CLI", ok_mark, codex_bin))
                 results.append(("Codex login", fail_mark, detail))
+
         else:
-            results.append(("Codex CLI", fail_mark, "Install Codex from https://github.com/openai/codex"))
+            results.append((
+                "Codex CLI", fail_mark,
+                "Install Codex from https://github.com/openai/codex",
+            ))
+
     else:
         claude_bin = shutil.which("claude")
+
         if claude_bin:
             results.append(("Claude Code CLI", ok_mark, claude_bin))
+
         else:
             results.append(("Claude Code CLI", fail_mark,
                             "Install from https://claude.ai/code (needed for auto-apply)"))
@@ -651,16 +823,23 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
 
     # Node.js / npx (for Playwright MCP)
     npx_bin = shutil.which("npx")
+
     if npx_bin:
         results.append(("Node.js (npx)", ok_mark, npx_bin))
+
     else:
         results.append(("Node.js (npx)", fail_mark,
                         "Install Node.js 18+ from nodejs.org (needed for auto-apply)"))
 
     # CapSolver (optional)
     capsolver = os.environ.get("CAPSOLVER_API_KEY")
+
     if capsolver:
-        results.append(("CapSolver API key", ok_mark, "CAPTCHA solving enabled"))
+        results.append((
+            "CapSolver API key", ok_mark,
+            "CAPTCHA solving enabled",
+        ))
+
     else:
         results.append(("CapSolver API key", "[dim]optional[/dim]",
                         "Set CAPSOLVER_API_KEY in .env for CAPTCHA solving"))
@@ -669,13 +848,18 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
         from importlib import import_module
 
         from applypilot.discovery.ats_common import check_boards as probe_boards
+
         for provider in ("greenhouse", "lever", "ashby"):
             try:
                 fetch = import_module(f"applypilot.discovery.{provider}").fetch_board
+
                 for board in probe_boards(provider, fetch):
                     results.append((f"{provider}/{board['board']}",
                                     warn_mark if board["error"] else ok_mark,
-                                    board["error"] or f"{board['postings']} postings"))
+                                    (
+                                        board["error"]
+                                        or f"{board['postings']} postings"
+                                    )))
             except Exception as exc:
                 results.append((f"{provider} boards", warn_mark, str(exc)))
 
@@ -684,6 +868,7 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
     console.print("[bold]ApplyPilot Doctor[/bold]\n")
 
     col_w = max(len(r[0]) for r in results) + 2
+
     for check, status, note in results:
         pad = " " * (col_w - len(check))
         console.print(f"  {check}{pad}{status}  [dim]{note}[/dim]")
@@ -698,6 +883,7 @@ def doctor(check_boards: bool = typer.Option(False, "--check-boards", help="Prob
     if tier == 1:
         console.print("[dim]  → Tier 2 unlocks: scoring, tailoring, cover letters (needs an LLM provider)[/dim]")
         console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI or Codex + Chrome + Node.js)[/dim]")
+
     elif tier == 2:
         console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI or Codex + Chrome + Node.js)[/dim]")
 

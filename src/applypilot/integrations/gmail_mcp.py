@@ -24,11 +24,20 @@ def mailbox_status() -> dict:
     try:
         service = get_gmail_service()
         profile = service.users().getProfile(userId="me").execute()
-        return {"status": "ok", "authenticated": True, "email": profile["emailAddress"]}
+
+        return {
+            "status": "ok",
+            "authenticated": True,
+            "email": profile["emailAddress"],
+        }
     except GmailAuthorizationRequired:
         return {"status": "gmail_auth_required", "authenticated": False}
     except GmailMailboxMismatch:
-        return {"status": "gmail_unavailable", "authenticated": False, "reason": "mailbox_mismatch"}
+        return {
+            "status": "gmail_unavailable",
+            "authenticated": False,
+            "reason": "mailbox_mismatch",
+        }
     except Exception:
         return {"status": "gmail_unavailable", "authenticated": False}
 
@@ -42,18 +51,32 @@ def check_recruitment_email() -> dict:
     try:
         context = json.loads(os.environ.get("APPLYPILOT_MAIL_CONTEXT", ""))
         scope, started_at = context["scope"], float(context["started_at"])
-        if not isinstance(scope, dict) or not {"provider", "tenant", "host", "key"} <= scope.keys():
+
+        if (
+            not isinstance(scope, dict)
+            or not {"provider", "tenant", "host", "key"} <= scope.keys()
+        ):
             raise ValueError("Missing scope")
     except (ValueError, KeyError, TypeError):
         return {"status": "ambiguous_verification", "matching_messages": 0}
     try:
         service = get_gmail_service()
-        mailbox = service.users().getProfile(userId="me").execute()["emailAddress"]
+        mailbox = (
+            service
+            .users()
+            .getProfile(userId="me")
+            .execute()
+        )["emailAddress"]
+
         return poll_mailbox(service, scope, mailbox, started_at)
     except GmailAuthorizationRequired:
         return {"status": "gmail_auth_required", "matching_messages": 0}
     except GmailMailboxMismatch:
-        return {"status": "gmail_unavailable", "matching_messages": 0, "reason": "mailbox_mismatch"}
+        return {
+            "status": "gmail_unavailable",
+            "matching_messages": 0,
+            "reason": "mailbox_mismatch",
+        }
     except Exception:
         return {"status": "gmail_unavailable", "matching_messages": 0}
 
@@ -115,7 +138,10 @@ def _decode_message(raw: str) -> dict:
     decoded = base64.urlsafe_b64decode(encoded + b"=" * (-len(encoded) % 4))
     message = BytesParser(policy=policy.default).parsebytes(decoded)
     result = {
-        "headers": {name.lower(): str(message.get(name, "")) for name in _HEADERS},
+        "headers": {
+            name.lower(): str(message.get(name, ""))
+            for name in _HEADERS
+        },
     }
 
     for kind in ("plain", "html"):
@@ -131,8 +157,13 @@ def _decode_message(raw: str) -> dict:
     return result
 
 
-def search_emails(query: str, limit: int = 20, page_token: str | None = None) -> dict:
+def search_emails(
+    query: str,
+    limit: int = 20,
+    page_token: str | None = None,
+) -> dict:
     """Search the authorized mailbox using Gmail search syntax for correspondence review."""
+
     if not 1 <= limit <= 50:
         raise ValueError("limit must be between 1 and 50.")
 
@@ -162,11 +193,15 @@ def search_emails(query: str, limit: int = 20, page_token: str | None = None) ->
             "headers": headers,
         })
 
-    return {"messages": results, "next_page_token": response.get("nextPageToken")}
+    return {
+        "messages": results,
+        "next_page_token": response.get("nextPageToken"),
+    }
 
 
 def read_email(message_id: str) -> dict:
     """Read the selected correspondence message; return inert plain text and HTML."""
+
     if not message_id.strip():
         raise ValueError("message_id must not be empty.")
 
@@ -185,6 +220,7 @@ def read_email(message_id: str) -> dict:
 
 def build_server(*, correspondence: bool = False) -> MCPServer:
     """Register only the tools authorized for the selected execution context."""
+
     if correspondence:
         _require_correspondence_context()
 
@@ -195,6 +231,7 @@ def build_server(*, correspondence: bool = False) -> MCPServer:
     if correspondence:
         server.tool()(search_emails)
         server.tool()(read_email)
+
     else:
         server.tool()(check_recruitment_email)
 

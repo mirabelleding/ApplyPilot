@@ -51,12 +51,14 @@ def generate_dashboard(output_path: str | None = None) -> str:
 
     # Score distribution
     score_dist: dict[int, int] = {}
+
     if scored:
         rows = conn.execute(
             "SELECT fit_score, COUNT(*) FROM jobs "
             "WHERE fit_score IS NOT NULL "
             "GROUP BY fit_score ORDER BY fit_score DESC"
         ).fetchall()
+
         for r in rows:
             score_dist[r[0]] = r[1]
 
@@ -84,21 +86,33 @@ def generate_dashboard(output_path: str | None = None) -> str:
 
     # Color map per site
     colors = {
-        "RemoteOK": "#10b981", "WelcomeToTheJungle": "#f59e0b",
-        "Job Bank Canada": "#3b82f6", "CareerJet Canada": "#8b5cf6",
-        "Hacker News Jobs": "#ff6600", "BuiltIn Remote": "#ec4899",
-        "TD Bank": "#00a651", "CIBC": "#c41f3e", "RBC": "#003168",
-        "indeed": "#2164f3", "linkedin": "#0a66c2",
-        "Dice": "#eb1c26", "Glassdoor": "#0caa41",
+        "RemoteOK": "#10b981",
+        "WelcomeToTheJungle": "#f59e0b",
+        "Job Bank Canada": "#3b82f6",
+        "CareerJet Canada": "#8b5cf6",
+        "Hacker News Jobs": "#ff6600",
+        "BuiltIn Remote": "#ec4899",
+        "TD Bank": "#00a651",
+        "CIBC": "#c41f3e",
+        "RBC": "#003168",
+        "indeed": "#2164f3",
+        "linkedin": "#0a66c2",
+        "Dice": "#eb1c26",
+        "Glassdoor": "#0caa41",
     }
 
     # Score distribution bar chart
     score_bars = ""
     max_count = max(score_dist.values()) if score_dist else 1
+
     for s in range(10, 0, -1):
         count = score_dist.get(s, 0)
         pct = (count / max_count * 100) if max_count else 0
-        score_color = "#10b981" if s >= 7 else ("#f59e0b" if s >= 5 else "#ef4444")
+        score_color = (
+            "#10b981"
+            if s >= 7
+            else ("#f59e0b" if s >= 5 else "#ef4444")
+        )
         score_bars += f"""
         <div class="score-row">
           <span class="score-label">{s}</span>
@@ -110,6 +124,7 @@ def generate_dashboard(output_path: str | None = None) -> str:
 
     # Site stats rows
     site_rows = ""
+
     for s in site_stats:
         site = s["site"] or "?"
         color = colors.get(site, "#6b7280")
@@ -127,15 +142,21 @@ def generate_dashboard(output_path: str | None = None) -> str:
     # Job cards grouped by score
     job_sections = ""
     current_score = None
+
     for j in jobs:
         score = j["fit_score"] or 0
+
         if score != current_score:
             if current_score is not None:
                 job_sections += "</div>"
             score_color = "#10b981" if score >= 7 else "#f59e0b"
             score_label = {
-                10: "Perfect Match", 9: "Excellent Fit", 8: "Strong Fit",
-                7: "Good Fit", 6: "Moderate+", 5: "Moderate",
+                10: "Perfect Match",
+                9: "Excellent Fit",
+                8: "Strong Fit",
+                7: "Good Fit",
+                6: "Moderate+",
+                5: "Moderate",
             }.get(score, f"Score {score}")
             count_at_score = score_dist.get(score, 0)
             job_sections += f"""
@@ -161,20 +182,25 @@ def generate_dashboard(output_path: str | None = None) -> str:
         reasoning = reasoning_lines[1][:200] if len(reasoning_lines) > 1 else ""
 
         desc_preview = escape(j["full_description"] or "")[:300]
-        full_desc_html = escape(j["full_description"] or "").replace("\n", "<br>")
+        full_desc_html = escape(j["full_description"] or "").replace(
+            "\n", "<br>",
+        )
         desc_len = len(j["full_description"] or "")
 
         meta_parts = []
         meta_parts.append(
             f'<span class="meta-tag site-tag" style="background:{site_color}33;color:{site_color}">{site}</span>'
         )
+
         if salary:
             meta_parts.append(f'<span class="meta-tag salary">{salary}</span>')
+
         if location:
             meta_parts.append(f'<span class="meta-tag location">{location[:40]}</span>')
         meta_html = " ".join(meta_parts)
 
         apply_html = ""
+
         if apply_url:
             apply_html = f'<a href="{apply_url}" class="apply-link" target="_blank">Apply</a>'
 
@@ -392,6 +418,7 @@ applyFilters();
 
     abs_path = str(out.resolve())
     console.print(f"[green]Dashboard written to {abs_path}[/green]")
+
     return abs_path
 
 

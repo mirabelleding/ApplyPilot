@@ -61,21 +61,34 @@ def status_db(monkeypatch):
 def test_dynamic_application_counts(status_db):
     stats = database.get_stats(status_db)
     assert stats["application_counts"] == {
-        "applied": 1, "custom_status": 1, "dry_run": 1, "failed": 1,
-        "human_required": 1, "manual": 1,
+        "applied": 1,
+        "custom_status": 1,
+        "dry_run": 1,
+        "failed": 1,
+        "human_required": 1,
+        "manual": 1,
     }
     assert stats["human_required"] == 1
     assert stats["manual"] == 1
     assert stats["applied"] == 2  # Preserve the legacy timestamp-based statistic.
 
 
-@pytest.mark.parametrize("threshold,expected", [(6, 4), (7, 3), (8, 2), (9, 1), (10, 0)])
+@pytest.mark.parametrize(
+    "threshold,expected",
+    [(6, 4), (7, 3), (8, 2), (9, 1), (10, 0)],
+)
 def test_ready_to_apply_threshold(status_db, threshold, expected):
-    assert database.get_stats(status_db, min_score=threshold)["ready_to_apply"] == expected
+    assert (
+        database.get_stats(status_db, min_score=threshold)["ready_to_apply"]
+        == expected
+    )
 
 
 def test_default_threshold(status_db):
-    assert database.get_stats(status_db) == database.get_stats(status_db, min_score=7)
+    assert (
+        database.get_stats(status_db)
+        == database.get_stats(status_db, min_score=7)
+    )
 
 
 def test_tailoring_requirement(status_db, monkeypatch):
@@ -85,7 +98,10 @@ def test_tailoring_requirement(status_db, monkeypatch):
 
 
 def test_pending_tailoring_threshold(status_db):
-    assert database.get_stats(status_db, min_score=8)["untailored_eligible"] == (
+    assert database.get_stats(
+        status_db,
+        min_score=8,
+    )["untailored_eligible"] == (
         database.get_stats(status_db, min_score=7)["untailored_eligible"] - 1
     )
 

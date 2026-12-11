@@ -23,6 +23,7 @@ def _normalize_text(text: str) -> str:
     """Collapse excessive whitespace while preserving paragraph breaks."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = re.sub(r"\n{3,}", "\n\n", text)
+
     return text.strip()
 
 
@@ -33,6 +34,7 @@ def extract_text_from_latex(tex: str) -> str:
     stripper so AI stages still have a usable resume text file.
     """
     pandoc = shutil.which("pandoc")
+
     if pandoc:
         try:
             proc = subprocess.run(
@@ -42,6 +44,7 @@ def extract_text_from_latex(tex: str) -> str:
                 capture_output=True,
                 check=True,
             )
+
             return _normalize_text(proc.stdout)
         except subprocess.CalledProcessError:
             log.debug("pandoc LaTeX extraction failed", exc_info=True)
@@ -50,8 +53,14 @@ def extract_text_from_latex(tex: str) -> str:
     text = re.sub(r"(?m)^%.*$", "", text)
     text = re.sub(r"\\documentclass(?:\[[^\]]*\])?\{[^}]*\}", "", text)
     text = re.sub(r"\\usepackage(?:\[[^\]]*\])?\{[^}]*\}", "", text)
-    text = re.sub(r"\\begin\{(?:document|center|flushleft|flushright)\}", "\n", text)
-    text = re.sub(r"\\end\{(?:document|center|flushleft|flushright)\}", "\n", text)
+    text = re.sub(
+        r"\\begin\{(?:document|center|flushleft|flushright)\}",
+        "\n", text,
+    )
+    text = re.sub(
+        r"\\end\{(?:document|center|flushleft|flushright)\}",
+        "\n", text,
+    )
     text = re.sub(r"\\section\*?\{([^}]*)\}", r"\n\1\n", text)
     text = re.sub(r"\\subsection\*?\{([^}]*)\}", r"\n\1\n", text)
     text = re.sub(r"\\subsubsection\*?\{([^}]*)\}", r"\n\1\n", text)
@@ -67,6 +76,7 @@ def extract_text_from_latex(tex: str) -> str:
     text = re.sub(r"\\[a-zA-Z@]+(?:\[[^\]]*\])?(?:\{[^}]*\})*", "", text)
     text = re.sub(r"\$[^$]*\$", "", text)
     text = re.sub(r"[{}]", "", text)
+
     return _normalize_text(text)
 
 
@@ -76,6 +86,7 @@ def load_resume_text() -> str:
     Prefers `resume.txt`, then falls back to a LaTeX source by extracting
     plain text from it.
     """
+
     if RESUME_PATH.exists():
         return RESUME_PATH.read_text(encoding="utf-8")
 
@@ -87,21 +98,30 @@ def load_resume_text() -> str:
     )
 
 
-def compile_latex_to_pdf(tex_path: Path, output_path: Path | None = None) -> Path:
+def compile_latex_to_pdf(
+    tex_path: Path,
+    output_path: Path | None = None,
+) -> Path:
     """Compile a LaTeX document into PDF.
 
     Uses latexmk when available, falling back to xelatex or pdflatex.
     """
     tex_path = Path(tex_path).expanduser().resolve()
+
     if not tex_path.exists():
         raise FileNotFoundError(tex_path)
 
-    output_path = Path(output_path) if output_path else tex_path.with_suffix(".pdf")
+    output_path = (
+        Path(output_path)
+        if output_path
+        else tex_path.with_suffix(".pdf")
+    )
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     latexmk = shutil.which("latexmk")
     xelatex = shutil.which("xelatex")
     pdflatex = shutil.which("pdflatex")
+
     if not any((latexmk, xelatex, pdflatex)):
         raise FileNotFoundError("No LaTeX engine found (latexmk, xelatex, or pdflatex)")
 
@@ -118,14 +138,18 @@ def compile_latex_to_pdf(tex_path: Path, output_path: Path | None = None) -> Pat
                 "-file-line-error",
                 f"-output-directory={tmpdir}",
             ]
+
             if xelatex:
                 cmd.append("-xelatex")
+
             else:
                 cmd.append("-pdf")
             cmd.append(tex_path.name)
             proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
             if proc.returncode != 0:
                 raise RuntimeError((proc.stdout + "\n" + proc.stderr).strip())
+
         else:
             engine = xelatex or pdflatex
             assert engine is not None
@@ -138,18 +162,22 @@ def compile_latex_to_pdf(tex_path: Path, output_path: Path | None = None) -> Pat
                 tex_path.name,
             ]
             proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
             if proc.returncode != 0:
                 raise RuntimeError((proc.stdout + "\n" + proc.stderr).strip())
             # A second pass helps resolve references when latexmk is unavailable.
             proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
             if proc.returncode != 0:
                 raise RuntimeError((proc.stdout + "\n" + proc.stderr).strip())
 
         produced = tmpdir / tex_path.with_suffix(".pdf").name
+
         if not produced.exists():
             raise RuntimeError(f"LaTeX compile finished without producing {produced.name}")
 
         shutil.copy2(produced, output_path)
+
         return output_path
 
 
@@ -159,6 +187,7 @@ def ingest_resume_source(src: Path) -> dict[str, Path]:
     Returns a mapping of artifact name to written path.
     """
     src = Path(src).expanduser().resolve()
+
     if not src.exists():
         raise FileNotFoundError(src)
 
@@ -168,9 +197,11 @@ def ingest_resume_source(src: Path) -> dict[str, Path]:
     if suffix == ".txt":
         shutil.copy2(src, RESUME_PATH)
         artifacts["resume_txt"] = RESUME_PATH
+
     elif suffix == ".pdf":
         shutil.copy2(src, RESUME_PDF_PATH)
         artifacts["resume_pdf"] = RESUME_PDF_PATH
+
     elif suffix == ".tex":
         shutil.copy2(src, RESUME_TEX_PATH)
         artifacts["resume_tex"] = RESUME_TEX_PATH
@@ -184,6 +215,7 @@ def ingest_resume_source(src: Path) -> dict[str, Path]:
             artifacts["resume_pdf"] = RESUME_PDF_PATH
         except Exception as exc:
             log.warning("LaTeX resume compile failed: %s", exc)
+
     else:
         raise ValueError("Unsupported resume format. Use .txt, .pdf, or .tex.")
 

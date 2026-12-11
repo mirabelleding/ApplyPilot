@@ -31,7 +31,12 @@ def _save_token(credentials) -> None:
     GMAIL_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=GMAIL_DIR, delete=False) as file:
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=GMAIL_DIR,
+            delete=False,
+        ) as file:
             path = file.name
             file.write(credentials.to_json())
             file.flush()
@@ -45,14 +50,19 @@ def _save_token(credentials) -> None:
 
 def get_gmail_service(*, interactive: bool = False):
     credentials = None
+
     if GMAIL_TOKEN_PATH.exists():
         try:
-            credentials = Credentials.from_authorized_user_file(str(GMAIL_TOKEN_PATH), SCOPES)
+            credentials = Credentials.from_authorized_user_file(
+                str(GMAIL_TOKEN_PATH),
+                SCOPES,
+            )
         except (ValueError, OSError):
             if not interactive:
                 raise GmailAuthorizationRequired("Gmail authorization required.") from None
 
     changed = False
+
     if not credentials or not credentials.valid:
         if credentials and credentials.expired and credentials.refresh_token:
             try:
@@ -60,14 +70,22 @@ def get_gmail_service(*, interactive: bool = False):
                 changed = True
             except RefreshError:
                 credentials = None
+
         if not credentials or not credentials.valid:
             if not interactive:
                 raise GmailAuthorizationRequired("Gmail authorization required.")
-            flow = InstalledAppFlow.from_client_secrets_file(str(GMAIL_CREDENTIALS_PATH), SCOPES)
+            flow = InstalledAppFlow.from_client_secrets_file(
+                str(GMAIL_CREDENTIALS_PATH),
+                SCOPES,
+            )
             credentials = flow.run_local_server(port=0)
             changed = True
 
-    service = build("gmail", "v1", credentials=credentials, cache_discovery=False)
+    service = build(
+        "gmail", "v1",
+        credentials=credentials,
+        cache_discovery=False,
+    )
 
     expected_email = load_profile()["portal_credentials"]["email"]
 
@@ -84,6 +102,7 @@ def get_gmail_service(*, interactive: bool = False):
 
     if changed:
         _save_token(credentials)
+
     return service
 
 

@@ -95,15 +95,22 @@ def parse_reflection(output: str) -> dict:
         except (ValueError, TypeError):
             pass
 
-    result = {"conclusion": clean_text(payload.get("conclusion"), 1000),
-              "lessons": [], "issues": [], "accounts": []}
+    result = {
+        "conclusion": clean_text(payload.get("conclusion"), 1000),
+        "lessons": [],
+        "issues": [],
+        "accounts": [],
+    }
 
     for item in _items(payload, "lessons"):
         category = item.get("category")
         observation = clean_text(item.get("observation"))
 
         if category in LESSON_CATEGORIES and observation:
-            result["lessons"].append({"category": category, "observation": observation})
+            result["lessons"].append({
+                "category": category,
+                "observation": observation,
+            })
 
     for item in _items(payload, "issues"):
         identity = _issue_id(item.get("id"))
@@ -112,8 +119,12 @@ def parse_reflection(output: str) -> dict:
         detail = clean_text(item.get("detail"), 600)
 
         if identity and category in ISSUE_CATEGORIES and title and detail:
-            result["issues"].append({"id": identity, "category": category,
-                                     "title": title, "detail": detail})
+            result["issues"].append({
+                "id": identity,
+                "category": category,
+                "title": title,
+                "detail": detail,
+            })
 
     for item in _items(payload, "accounts"):
         portal = canonical_portal(item.get("portal_id"))
@@ -121,6 +132,10 @@ def parse_reflection(output: str) -> dict:
         event = item.get("event")
 
         if portal and isinstance(event, str) and event in EVENTS:
-            result["accounts"].append({"portal_id": portal, "employer": employer, "event": event})
+            result["accounts"].append({
+                "portal_id": portal,
+                "employer": employer,
+                "event": event,
+            })
 
     return result
