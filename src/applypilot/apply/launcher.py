@@ -25,7 +25,7 @@ from pathlib import Path
 from rich import get_console
 from rich.live import Live
 
-from applypilot import config
+from applypilot import config, telemetry
 from applypilot.agent import (
     build_gmail_override_args,
     build_playwright_override_args,
@@ -613,10 +613,17 @@ def _classify_mcp_error(item: dict) -> str:
 # Per-job execution
 # ---------------------------------------------------------------------------
 
-def run_job(job: dict, port: int, worker_id: int = 0,
-            model: str = "sonnet", dry_run: bool = False,
-            save_page: bool = False, log_dir: Path | None = None,
-            agent: str | None = None) -> tuple[str, int]:
+def run_job(
+    job: dict,
+    port: int,
+    worker_id: int = 0,
+    model: str = "sonnet",
+    dry_run: bool = False,
+    save_page: bool = False,
+    log_dir: Path | None = None,
+    agent: str | None = None,
+    telemetry_attempt_id: int | None = None,
+) -> tuple[str, int]:
     """Spawn an agent session for one job application.
 
     Returns:
@@ -702,6 +709,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
     watchdog = None
     timed_out = threading.Event()
     tool_calls = 0
+    normal_exit = False
 
     try:
         if _quota_exhausted.is_set():
@@ -776,6 +784,11 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                             submission_possible = True
 
                     if is_usage_exhausted(backend.name, msg):
+                        telemetry.record_usage_report(
+                            telemetry_attempt_id, backend.name, msg.get("usage"),
+                            cost_usd=msg.get("total_cost_usd"),
+                        )
+
                         if isinstance(msg.get("usage"), dict):
                             record_usage(
                                 worker_id, normalize_usage(backend.name, msg["usage"]),
@@ -797,6 +810,7 @@ def run_job(job: dict, port: int, worker_id: int = 0,
 
                             elif bt == "tool_use":
                                 raw_name = block.get("name", "")
+                                tool_calls += int(raw_name.startswith("mcp__"))
                                 if raw_name == "mcp__simplify__autofill":
                                     simplify_call_ids.add(block.get("id", ""))
                                 else:
@@ -913,12 +927,23 @@ def run_job(job: dict, port: int, worker_id: int = 0,
                                 )
 
                     elif backend.name == "codex" and msg_type == "turn.completed":
+                        telemetry.record_usage_report(
+                            telemetry_attempt_id, backend.name, msg.get("usage"),
+                            terminal=True,
+                        )
+
                         if isinstance(msg.get("usage"), dict):
                             usage = normalize_usage("codex", msg["usage"])
                             record_usage(worker_id, usage)
                             lf.write(f"Usage: {usage.input_tokens:,} input, {usage.cached_input_tokens:,} cached, {usage.output_tokens:,} output\n")
 
                     elif backend.name == "claude" and msg_type == "result":
+                        telemetry.record_usage_report(
+                            telemetry_attempt_id, backend.name, msg.get("usage"),
+                            cost_usd=msg.get("total_cost_usd"),
+                            terminal=not msg.get("is_error"),
+                        )
+
                         if isinstance(msg.get("usage"), dict) or msg.get("total_cost_usd"):
                             usage = normalize_usage("claude", msg.get("usage") or {})
                             record_usage(worker_id, usage, msg.get("total_cost_usd") or 0.0)
@@ -954,6 +979,11 @@ def run_job(job: dict, port: int, worker_id: int = 0,
             )
 
         returncode = proc.poll()
+        normal_exit = (
+            returncode == 0
+            and not _quota_exhausted.is_set()
+            and not timed_out.is_set()
+        )
 
         if returncode is not None:
             proc = None
@@ -1059,6 +1089,11 @@ def run_job(job: dict, port: int, worker_id: int = 0,
         return "needs_review:execution_error", duration_ms
 
     finally:
+        telemetry.finish_execution(
+            telemetry_attempt_id, tool_calls,
+            normal_exit=normal_exit,
+        )
+
         if watchdog is not None:
             watchdog.cancel()
 
@@ -1169,12 +1204,18 @@ def classify_result(result: str) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 def worker_loop(
-    worker_id: int = 0, limit: int | None = None,
+    worker_id: int = 0,
+    limit: int | None = None,
     target_url: str | None = None,
-    min_score: int = 7, headless: bool = False,
-    model: str = "sonnet", dry_run: bool = False,
-    save_page: bool = False, log_dir: Path | None = None,
-    agent: str | None = None, continuous: bool = False,
+    min_score: int = 7,
+    headless: bool = False,
+    model: str = "sonnet",
+    dry_run: bool = False,
+    save_page: bool = False,
+    log_dir: Path | None = None,
+    agent: str | None = None,
+    continuous: bool = False,
+    telemetry_run_id: str | None = None,
 ) -> tuple[int, int]:
     """Run jobs sequentially until limit is reached or queue is empty.
 
@@ -1228,7 +1269,13 @@ def worker_loop(
             release_quota_job(job)
             break
 
+        attempt_start = time.monotonic()
+        attempt_id = telemetry.start_attempt(
+            telemetry_run_id, worker_id, job,
+        )
+        result = "interrupted"
         chrome_proc = None
+
         try:
             add_event(f"[W{worker_id}] Launching Chrome...")
             chrome_proc = launch_chrome(
@@ -1238,10 +1285,17 @@ def worker_loop(
                 log_dir=log_dir,
             )
 
-            result, duration_ms = run_job(job, port=port, worker_id=worker_id,
-                                            model=model, dry_run=dry_run,
-                                            save_page=save_page,
-                                            agent=agent,log_dir=log_dir)
+            result, duration_ms = run_job(
+                job,
+                port=port,
+                worker_id=worker_id,
+                model=model,
+                dry_run=dry_run,
+                save_page=save_page,
+                agent=agent,
+                log_dir=log_dir,
+                telemetry_attempt_id=attempt_id,
+            )
 
             # check if llm correctly categorized dry run applicationss
             if dry_run and result == "applied":
@@ -1324,7 +1378,10 @@ def worker_loop(
             continue
 
         except ChromeStartupError as e:
+            result = "failed:browser_startup_error"
+
             if _quota_exhausted.is_set():
+                result = "usage_exhausted"
                 release_quota_job(job)
                 break
 
@@ -1343,6 +1400,9 @@ def worker_loop(
             return applied, failed
 
         except Exception as e:
+            if result == "interrupted":
+                result = "failed:launcher_error"
+
             logger.exception("Worker %d launcher error", worker_id)
             add_event(f"[W{worker_id}] Launcher error: {str(e)[:40]}")
             release_lock(job["url"])
@@ -1356,6 +1416,19 @@ def worker_loop(
             )
 
         finally:
+            status, _, reason = result.partition(":")
+
+            if status not in {
+                "applied", "dry_run", "skipped", "interrupted",
+                "usage_exhausted",
+            }:
+                status, reason = classify_result(result)
+
+            telemetry.finish_attempt(
+                attempt_id, status, reason or None,
+                int((time.monotonic() - attempt_start) * 1000),
+            )
+
             if chrome_proc:
                 cleanup_worker(worker_id, chrome_proc)
 
@@ -1476,6 +1549,14 @@ def main(limit: int | None = None, target_url: str | None = None,
 
     signal.signal(signal.SIGINT, _sigint_handler)
 
+    run_id = telemetry.start_run(
+        run_log_dir.name,
+        agent=agent,
+        model=model,
+        workers=workers,
+        dry_run=dry_run,
+    )
+
     try:
         with Live(
             get_renderable=lambda: render_full(dry_run=dry_run),
@@ -1497,6 +1578,7 @@ def main(limit: int | None = None, target_url: str | None = None,
                     save_page=save_page,
                     log_dir=run_log_dir,
                     agent=agent,
+                    telemetry_run_id=run_id,
                 )
             else:
                 # Multi-worker — distribute limit across workers
@@ -1525,6 +1607,7 @@ def main(limit: int | None = None, target_url: str | None = None,
                             save_page=save_page,
                             log_dir=run_log_dir,
                             agent=agent,
+                            telemetry_run_id=run_id,
                         ): i
                         for i in range(workers)
                     }
@@ -1556,4 +1639,5 @@ def main(limit: int | None = None, target_url: str | None = None,
         pass
     finally:
         _stop_event.set()
+        telemetry.finish_run(run_id)
         kill_all_chrome()
