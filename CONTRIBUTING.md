@@ -1,149 +1,78 @@
-# Contributing to ApplyPilot
+# Contributing to ApplyPilot-Laboratoire
 
-Thank you for your interest in contributing to ApplyPilot. This guide covers everything you need to get started.
+ApplyPilot-Laboratoire is maintained as an extended fork of ApplyPilot.
+Focused improvements to correctness, reliability, security and maintainability
+are welcome.
 
-## Development Setup
+## Development Environment
 
-### Prerequisites
-
-- Python 3.11 or higher
-- Git
-
-### Clone and Install
-
-```bash
-git clone https://github.com/Pickle-Pixel/ApplyPilot.git
-cd ApplyPilot
-pip install -e ".[dev]"
-playwright install chromium
-```
-
-This installs ApplyPilot in editable mode with all development dependencies (pytest, ruff, etc.) and downloads the Chromium browser binary for Playwright.
-
-### Verify Installation
+Use Python 3.11 or newer, Git and [uv](https://docs.astral.sh/uv/).
+The development setup uses an editable installation; the README describes
+installation for end users.
 
 ```bash
-applypilot --version
-pytest tests/ -v
-ruff check src/
+git clone https://github.com/mirabelleding/ApplyPilot-Laboratoire.git
+cd ApplyPilot-Laboratoire
+uv sync --locked --all-extras
+uv run --no-sync playwright install --with-deps --only-shell chromium
+uv run --no-sync pilot --version
+uv run --no-sync pytest tests/ -v
 ```
 
-## How to Contribute
+On platforms where Playwright's system dependencies are already available,
+`playwright install --only-shell chromium` is sufficient. JobSpy is optional
+for development and requires the separate installation described in the README.
 
-### Adding New Workday Employers
-
-Workday employer portals are configured in `config/employers.yaml`. To add a new employer:
-
-1. Find the company's Workday career portal URL (usually `https://company.wd5.myworkdaysite.com/`)
-2. Identify the Workday instance number (wd1, wd3, wd5, etc.) and the tenant ID
-3. Add an entry to `config/employers.yaml`:
-
-```yaml
-- name: "Company Name"
-  tenant: "company_tenant_id"
-  instance: "wd5"
-  url: "https://company.wd5.myworkdaysite.com/en-US/recruiting"
-```
-
-4. Test discovery: `applypilot discover --employer "Company Name"`
-5. Submit a PR with the new entry
-
-### Adding New Career Sites
-
-Direct career site scrapers are configured in `config/sites.yaml`. To add a new site:
-
-1. Inspect the company's careers page and identify the job listing structure
-2. Add an entry to `config/sites.yaml` with CSS selectors:
-
-```yaml
-- name: "Company Name"
-  url: "https://company.com/careers"
-  selectors:
-    job_list: ".job-listing"
-    title: ".job-title"
-    location: ".job-location"
-    link: "a.job-link"
-    description: ".job-description"
-```
-
-3. Test: `applypilot discover --site "Company Name"`
-4. Submit a PR
-
-### Bug Fixes and Features
-
-1. Check existing [issues](https://github.com/Pickle-Pixel/ApplyPilot/issues) to avoid duplicating work
-2. For new features, open an issue first to discuss the approach
-3. Fork the repo and create a feature branch from `main`
-4. Write your code with type hints and docstrings
-5. Add tests for new functionality
-6. Update the CHANGELOG.md under an `[Unreleased]` section
-7. Submit a PR
-
-## Running Tests
+Run targeted tests while developing a change:
 
 ```bash
-# Run all tests
-pytest tests/ -v
-
-# Run a specific test file
-pytest tests/test_scoring.py -v
-
-# Run with coverage
-pytest tests/ --cov=src/applypilot --cov-report=term-missing
+uv run --no-sync pytest tests/test_telemetry.py -v
+uv run --no-sync pytest tests/test_config_diagnostics.py -v
+uv run --no-sync ruff check src/ tests/
 ```
 
-## Linting and Code Style
+The GitHub Actions test workflow runs the suite on Python 3.11, 3.12 and 3.13.
+Tests should use synthetic data, temporary databases and controlled browser
+pages, not live employer applications, personal accounts or credentials.
+When changing dependency metadata, run `uv lock` and include the updated lockfile.
 
-ApplyPilot uses [Ruff](https://docs.astral.sh/ruff/) for linting and formatting.
+## Implementation Guidelines
 
-```bash
-# Check for issues
-ruff check src/
+- Branch from `mi77-lab` and keep changes focused on a clear responsibility.
+- Preserve existing interfaces, configuration compatibility and database records
+  unless a deliberate migration is documented.
+- Use descriptive names, appropriate type annotations and clear module boundaries.
+  The Ruff configuration in `pyproject.toml` specifies Python 3.11 compatibility
+  and a 120-character line length.
+- Include regression tests for behavioural changes and correct configuration
+  examples or documentation where appropriate.
+- For discovery configuration, use the packaged YAML files under
+  `src/applypilot/config/` and follow the existing schemas. Provider-specific
+  discovery can be selected with `pilot run discover --source PROVIDER`.
+- Keep security-sensitive changes separate where practical; read
+  [Security and Privacy](docs/security.md) before handling application artefacts.
 
-# Auto-fix what can be fixed
-ruff check src/ --fix
+## Project Organization
 
-# Format code
-ruff format src/
-```
+| Location | Responsibility |
+|---|---|
+| `src/applypilot/discovery/` | Vacancy discovery, provider adapters and availability tracking |
+| `src/applypilot/enrichment/` | Job description extraction |
+| `src/applypilot/scoring/` | Compatibility scoring and application document preparation |
+| `src/applypilot/apply/` | Browser-driven execution, process control and scheduling |
+| `src/applypilot/learning/` | Persistent learning and applicant knowledge resolution |
+| `src/applypilot/integrations/` | Optional Gmail and Simplify integrations |
+| `src/applypilot/config/` | Packaged configuration templates and provider registries |
+| `src/applypilot/wizard/` | Interactive initialization |
+| `tests/` | Regression and synthetic integration tests |
+| `examples/`, `docs/` | Configuration examples and technical documentation |
 
-### Code Style Guidelines
+Open issues and pull requests against the
+[Laboratoire repository](https://github.com/mirabelleding/ApplyPilot-Laboratoire/issues).
+Describe the rationale, expected behavioural change and verification performed.
+Keep applicant data, authentication details and unredacted logs out of public
+reports. See the [security reporting guidance](docs/security.md#reporting) for
+sensitive issues.
 
-- **Type hints**: All function signatures must have type annotations
-- **Docstrings**: All public functions and classes must have docstrings (Google style)
-- **Naming**: snake_case for functions and variables, PascalCase for classes
-- **Imports**: Sorted by Ruff (isort-compatible)
-- **Line length**: 100 characters maximum
-
-## PR Guidelines
-
-- **One feature per PR.** Keep changes focused and reviewable.
-- **Include tests.** New features need test coverage. Bug fixes need a regression test.
-- **Update CHANGELOG.md.** Add your changes under `[Unreleased]`.
-- **Write a clear PR description.** Explain what changed and why.
-- **Keep commits clean.** Squash fixup commits before requesting review.
-- **CI must pass.** All linting and tests must be green.
-
-## Project Structure
-
-```
-ApplyPilot/
-├── src/applypilot/       # Main package
-│   ├── __init__.py
-│   ├── cli.py            # CLI entry points
-│   ├── discover/         # Stage 1: job discovery scrapers
-│   ├── enrich/           # Stage 2: description extraction
-│   ├── score/            # Stage 3: AI scoring
-│   ├── tailor/           # Stage 4: resume tailoring
-│   ├── cover/            # Stage 5: cover letter generation
-│   ├── apply/            # Stage 6: browser automation
-│   └── utils/            # Shared utilities
-├── config/               # Default configuration files
-├── tests/                # Test suite
-├── docs/                 # Documentation
-└── pyproject.toml        # Package configuration
-```
-
-## License
-
-By contributing to ApplyPilot, you agree that your contributions will be licensed under the [GNU Affero General Public License v3.0](LICENSE).
+Contributions are distributed under the project's [AGPL-3.0 licence](LICENSE).
+The original project and its contributors are acknowledged in the README.

@@ -40,13 +40,13 @@ preferences without introducing unnecessary complexity.
 Install ApplyPilot-Laboratoire directly from GitHub:
 
 ```bash
-pip install "applypilot @ git+https://github.com/mirabelleding/ApplyPilot-Laboratoire.git"
+pip install "applypilot-laboratoire @ git+https://github.com/mirabelleding/ApplyPilot-Laboratoire.git"
 ```
 
 To include the optional Gmail and Simplify Copilot integrations:
 
 ```bash
-pip install "applypilot[gmail,simplify] @ git+https://github.com/mirabelleding/ApplyPilot-Laboratoire.git"
+pip install "applypilot-laboratoire[gmail,simplify] @ git+https://github.com/mirabelleding/ApplyPilot-Laboratoire.git"
 ```
 
 Install JobSpy separately if job board discovery is required:
@@ -66,6 +66,8 @@ applypilot doctor
 ```
 
 Both `pilot` and `applypilot` invoke the same CLI and can be used interchangeably.
+The upstream and Laboratoire distributions share an import namespace and CLI
+commands; install only one of them in a given environment.
 
 ## Overview
 
@@ -147,7 +149,15 @@ Generates a targeted cover letter based on the job description, applicant profil
 
 Cover letters are prepared in advance and made available to application agents where required.
 
-### 6. Apply
+### 6. PDF
+
+Converts prepared résumés and cover letters into PDF documents for
+application submission.
+
+Document conversion is executed independently of the application agent,
+allowing prepared materials to be reused across execution attempts.
+
+### 7. Apply
 
 Executes applications through the configured Claude Code or Codex agent, using Playwright MCP for browser interaction.
 
@@ -347,6 +357,8 @@ applypilot apply \
 Without `--limit`, application attempts are unlimited. Batch execution terminates when the application queue is exhausted; `--continuous` polls for newly available jobs.
 
 Terminal logging is disabled by default. Detailed execution logs remain available under `~/.applypilot/logs/`.
+Diagnostic exports, logs and review screenshots may contain personal data.
+See [Security and Privacy](docs/security.md) before sharing these artefacts.
 
 ### Agent Learning
 
@@ -372,7 +384,7 @@ the identified authentication realm, employer, and configured portal
 identity, reducing unnecessary prompt context.
 
 See [Shared Agent Learning](docs/agent-learning.md) for implementation
-details and knowledge resolution behavior.
+details and knowledge resolution behaviour.
 
 ### Application Management
 
@@ -381,7 +393,7 @@ applypilot apply --mark-applied URL                     # Record a manual submis
 applypilot apply --mark-failed URL                      # Record a manual failure
 applypilot apply --mark-failed URL --fail-reason REASON  # Record a failure with its reason
 applypilot apply --reset-failed                         # Reset failed applications and attempt counts
-applypilot apply --gen --url URL                        # Generate a prompt for manual debugging
+applypilot apply --gen --url URL                        # Export a private diagnostic prompt
 ```
 
 ### Monitoring
@@ -494,7 +506,8 @@ The autonomous submission success rate is calculated as:
 applied / (processed - excluded)
 ```
 
-Explicitly excluded vacancies are omitted from the denominator.
+Historical `manual` records are retained for review; no new manual ATS
+status is assigned by domain. Explicitly excluded vacancies are omitted from the denominator.
 The success rate is not calculated during dry-run execution.
 
 ## Persistent Learning
@@ -610,6 +623,11 @@ FROM attempt_usage
 GROUP BY status, reason
 ORDER BY attempts DESC;
 ```
+
+Source provenance is recorded as the full Git commit hash, with a `-dirty`
+suffix for modified local checkouts. Git installations use the resolved
+commit in PEP 610 distribution metadata. The revision remains unknown if
+neither source is available; the current remote HEAD is never substituted.
 
 Underlying timestamps are stored in UTC. The `run_usage` view presents
 timestamps in the querying system's local timezone.
@@ -763,6 +781,11 @@ When disabled, ApplyPilot uses native agent-driven form completion
 without requiring an external autofill extension.
 
 *Defaults to `false`.*
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup and testing.
+See [CHANGELOG.md](CHANGELOG.md) for release history.
 
 ## Attribution and License
 

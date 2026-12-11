@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from applypilot import config
+from applypilot.security import private_append, private_directory
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +158,7 @@ def setup_worker_profile(worker_id: int) -> Path:
 
     logger.info("[worker-%d] Copying Chrome profile from %s (first time setup)...",
                 worker_id, source.name)
-    profile_dir.mkdir(parents=True, exist_ok=True)
+    private_directory(profile_dir)
 
     # Copy essential profile dirs -- skip caches and heavy transient data
     skip = {
@@ -302,7 +303,7 @@ def launch_chrome(
 
     # On Unix, start in a new process group so we can kill the whole tree
     log_dir = log_dir or config.LOG_DIR
-    log_dir.mkdir(parents=True, exist_ok=True)
+    private_directory(log_dir)
 
     chrome_log = log_dir / f"chrome-{worker_id}.log"
 
@@ -311,7 +312,7 @@ def launch_chrome(
     if platform.system() != "Windows":
         kwargs["start_new_session"] = True
 
-    with chrome_log.open("a", encoding="utf-8") as log:
+    with private_append(chrome_log) as log:
         try:
             proc = subprocess.Popen(
                 cmd,
@@ -416,7 +417,7 @@ def reset_worker_dir(worker_id: int) -> Path:
 
     if worker_dir.exists():
         shutil.rmtree(str(worker_dir), ignore_errors=True)
-    worker_dir.mkdir(parents=True, exist_ok=True)
+    private_directory(worker_dir)
 
     return worker_dir
 

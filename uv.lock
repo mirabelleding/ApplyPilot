@@ -54,8 +54,8 @@ wheels = [
 ]
 
 [[package]]
-name = "applypilot"
-version = "0.3.0"
+name = "applypilot-laboratoire"
+version = "0.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },

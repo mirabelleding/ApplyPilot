@@ -5,15 +5,14 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
-import subprocess
 from contextlib import closing
 from datetime import datetime, timezone
-from pathlib import Path
 
 from applypilot import config
 from applypilot.agent import get_agent_backend
 from applypilot.apply.usage import normalize_usage
 from applypilot.job_identity import canonical_job_identity
+from applypilot.provenance import git_version
 
 logger = logging.getLogger(__name__)
 
@@ -159,29 +158,6 @@ def _write(
     ) as exc:
         logger.warning("Telemetry write failed (%s)", type(exc).__name__)
 
-        return None
-
-
-def git_version() -> str | None:
-    """Identify the source checkout, not an unrelated current directory."""
-    root = Path(__file__).resolve().parents[2]
-
-    if not (root / ".git").exists():
-        return None
-
-    try:
-        result = subprocess.run(
-            ["git", "describe", "--always", "--dirty", "--abbrev=12"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=3,
-        )
-
-        return result.stdout.strip() or None
-
-    except (OSError, subprocess.SubprocessError):
         return None
 
 

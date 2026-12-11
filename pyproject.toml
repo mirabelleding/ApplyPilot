@@ -1,11 +1,20 @@
 [project]
-name = "applypilot"
-version = "0.3.0"
-description = "AI-powered end-to-end job application pipeline"
+name = "applypilot-laboratoire"
+version = "0.4.0"
+description = "Adaptive agentic automation for the end-to-end job application lifecycle"
 readme = "README.md"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11"
-authors = [{name = "Pickle-Pixel"}]
+
+authors = [
+    {name = "Pickle-Pixel"},
+    {name = "MI77-LAB"},
+]
+
+maintainers = [
+    {name = "MI77-LAB"},
+]
+
 keywords = ["job-search", "automation", "ai", "resume", "apply", "job-application"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -45,9 +54,10 @@ applypilot = "applypilot.cli:app"
 pilot = "applypilot.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/Pickle-Pixel/ApplyPilot"
-Repository = "https://github.com/Pickle-Pixel/ApplyPilot"
-Issues = "https://github.com/Pickle-Pixel/ApplyPilot/issues"
+Homepage = "https://github.com/mirabelleding/ApplyPilot-Laboratoire"
+Repository = "https://github.com/mirabelleding/ApplyPilot-Laboratoire"
+Issues = "https://github.com/mirabelleding/ApplyPilot-Laboratoire/issues"
+Upstream = "https://github.com/Pickle-Pixel/ApplyPilot"
 
 [build-system]
 requires = ["hatchling"]

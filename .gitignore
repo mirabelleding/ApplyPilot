@@ -8,11 +8,20 @@ resume.pdf
 
 # Runtime artifacts
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 tailored_resumes/
 cover_letters/
 chrome-workers/
 apply-workers/
 apply_logs/
+reviews/
+learning/KNOWLEDGE.md
+learning/MEMORY.md
+learning/OPEN_ISSUES.md
+gmail/token.json
+gmail/credentials.json
 logs/
 
 # MCP configs (per-machine)

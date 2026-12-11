@@ -6,8 +6,10 @@ import re
 import shutil
 from pathlib import Path
 
+from applypilot.security import private_directory
+
 # User data directory — all user-specific files live here
-APP_DIR = Path(os.environ.get("APPLYPILOT_DIR", Path.home() / ".applypilot"))
+APP_DIR = Path(os.environ.get("APPLYPILOT_DIR") or Path.home() / ".applypilot")
 
 # Core paths
 DB_PATH = APP_DIR / "applypilot.db"
@@ -163,9 +165,9 @@ def ensure_dirs():
 
     for d in [
         APP_DIR, TAILORED_DIR, COVER_LETTER_DIR, LOG_DIR, CHROME_WORKER_DIR,
-        APPLY_WORKER_DIR,
+        APPLY_WORKER_DIR, REVIEW_DIR, GMAIL_DIR,
     ]:
-        d.mkdir(parents=True, exist_ok=True)
+        private_directory(d)
 
 
 def load_profile() -> dict:
@@ -207,7 +209,7 @@ def load_search_config() -> dict:
 
 
 def load_sites_config() -> dict:
-    """Load sites.yaml configuration (sites list, manual_ats, blocked, etc.)."""
+    """Load sites.yaml configuration (sites list, blocked domains, etc.)."""
     import yaml
     path = CONFIG_DIR / "sites.yaml"
 
@@ -215,18 +217,6 @@ def load_sites_config() -> dict:
         return {}
 
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-
-
-def is_manual_ats(url: str | None) -> bool:
-    """Check if a URL routes through an ATS that requires manual application."""
-
-    if not url:
-        return False
-    sites_cfg = load_sites_config()
-    domains = sites_cfg.get("manual_ats", [])
-    url_lower = url.lower()
-
-    return any(domain in url_lower for domain in domains)
 
 
 def load_blocked_sites() -> tuple[set[str], list[str]]:

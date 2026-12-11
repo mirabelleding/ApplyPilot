@@ -38,6 +38,7 @@ from applypilot.config_validation import (
     validate_config,
 )
 from applypilot.resume import ingest_resume_source
+from applypilot.security import private_write_text
 
 console = Console()
 
@@ -58,7 +59,7 @@ def _set_env_var(key: str, value: str) -> None:
                 continue
             lines.append(line)
     lines.append(f"{key}={value}")
-    ENV_PATH.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+    private_write_text(ENV_PATH, "\n".join(lines).strip() + "\n")
 
 
 # ---------------------------------------------------------------------------
@@ -391,10 +392,7 @@ def _setup_profile() -> dict:
     profile["application_instructions"] = []
     # Save only a validated profile.
     validate_config(profile, ProfileConfig, str(PROFILE_PATH))
-    PROFILE_PATH.write_text(
-        json.dumps(profile, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    private_write_text(PROFILE_PATH, json.dumps(profile, indent=2, ensure_ascii=False))
     console.print(f"\n[green]Profile saved to {PROFILE_PATH}[/green]")
 
     return profile
@@ -709,23 +707,17 @@ def _setup_auto_apply() -> None:
     console.print("\n[dim]Some job sites use CAPTCHAs. CapSolver can handle them automatically.[/dim]")
 
     if Confirm.ask("Configure CapSolver API key? (optional)", default=False):
-        capsolver_key = Prompt.ask("CapSolver API key")
+        capsolver_key = Prompt.ask("CapSolver API key", password=True)
 
         # Append to existing .env or create
         if ENV_PATH.exists():
             existing = ENV_PATH.read_text(encoding="utf-8")
 
             if "CAPSOLVER_API_KEY" not in existing:
-                ENV_PATH.write_text(
-                    existing.rstrip() + f"\nCAPSOLVER_API_KEY={capsolver_key}\n",
-                    encoding="utf-8",
-                )
+                private_write_text(ENV_PATH, existing.rstrip() + f"\nCAPSOLVER_API_KEY={capsolver_key}\n")
 
         else:
-            ENV_PATH.write_text(
-                f"# ApplyPilot configuration\nCAPSOLVER_API_KEY={capsolver_key}\n",
-                encoding="utf-8",
-            )
+            private_write_text(ENV_PATH, f"# ApplyPilot configuration\nCAPSOLVER_API_KEY={capsolver_key}\n")
         console.print("[green]CapSolver key saved.[/green]")
 
     else:

@@ -5,7 +5,6 @@ the database, launches Chrome plus the selected agent backend for each one,
 parses the result, and updates the database. Supports parallel workers via
 --workers.
 """
-import atexit
 import json
 import logging
 import os
@@ -13,7 +12,6 @@ import platform
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -38,12 +36,12 @@ from applypilot.apply.chrome import (
     BASE_CDP_PORT,
     ChromeStartupError,
     _kill_process_tree,
-    cleanup_on_exit,
     cleanup_worker,
     kill_all_chrome,
     launch_chrome,
     reset_worker_dir,
 )
+from applypilot.apply.control import RunControl
 from applypilot.apply.dashboard import (
     add_event,
     get_state,
@@ -64,6 +62,10 @@ from applypilot.apply.usage import (
 from applypilot.database import get_connection
 from applypilot.integrations.simplify import format_outcome as format_simplify_outcome
 from applypilot.learning.memory import record_agent_reflection
+from applypilot.security import (
+    known_secrets, private_directory, private_write_text, redact_secrets,
+    redacted_log,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,24 +74,6 @@ def _load_blocked():
     from applypilot.config import load_blocked_sites
 
     return load_blocked_sites()
-
-# How often to poll the DB when the queue is empty (seconds)
-POLL_INTERVAL = config.DEFAULTS["poll_interval"]
-
-# Thread-safe shutdown coordination
-_stop_event = threading.Event()
-_quota_exhausted = threading.Event()
-
-# Track active agent processes for skip (Ctrl+C) handling
-_claude_procs: dict[int, subprocess.Popen] = {}
-_claude_lock = threading.Lock()
-
-# Register cleanup on exit
-atexit.register(cleanup_on_exit)
-
-if platform.system() != "Windows":
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-
 
 # ---------------------------------------------------------------------------
 # MCP config
@@ -264,21 +248,6 @@ def acquire_job(
 
             return None
 
-        from applypilot.config import is_manual_ats
-
-        apply_url = row["application_url"] or row["url"]
-
-        if is_manual_ats(apply_url):
-            conn.execute("""
-                UPDATE jobs
-                SET apply_status = 'manual', apply_error = 'manual ATS'
-                WHERE url = ?
-            """, (row["url"],))
-            conn.commit()
-            logger.info("Skipping manual ATS: %s", row["url"][:80])
-
-            return None
-
         now = datetime.now(timezone.utc).isoformat()
 
         conn.execute("""
@@ -379,26 +348,6 @@ def release_quota_job(job: dict, *, submission_uncertain: bool = False) -> None:
     conn.commit()
 
 
-def _stop_for_quota(worker_id: int) -> None:
-    with _claude_lock:
-        if _quota_exhausted.is_set():
-            return
-
-        _quota_exhausted.set()
-        _stop_event.set()
-        peers = [
-            proc
-            for wid, proc in _claude_procs.items()
-            if wid != worker_id
-        ]
-
-    add_event(f"[W{worker_id}] Token allowance exhausted — stopping")
-
-    for proc in peers:
-        if proc.poll() is None:
-            _kill_process_tree(proc.pid)
-
-
 # ---------------------------------------------------------------------------
 # Utility modes (--gen, --mark-applied, --mark-failed, --reset-failed)
 # ---------------------------------------------------------------------------
@@ -421,29 +370,34 @@ def gen_prompt(target_url: str, min_score: int = 7,
     if not job:
         return None
 
-    # Read resume text
-    resume_path = job.get("tailored_resume_path")
-    txt_path = Path(resume_path).with_suffix(".txt") if resume_path else None
-    resume_text = ""
+    try:
+        resume_path = job.get("tailored_resume_path")
+        txt_path = Path(resume_path).with_suffix(".txt") if resume_path else None
+        resume_text = txt_path.read_text(encoding="utf-8") if txt_path and txt_path.exists() else ""
+        profile = config.load_profile()
+        diagnostic_profile = {
+            **profile,
+            "portal_credentials": {**profile.get("portal_credentials", {}), "password": ""},
+        }
+        prompt = prompt_mod.build_prompt(
+            job=job, tailored_resume=resume_text,
+            profile=diagnostic_profile, dry_run=dry_run,
+        )
+        prompt = redact_secrets(prompt, known_secrets(profile))
+    finally:
+        # Restore the previous claim state; a diagnostic is not an attempt.
+        release_quota_job(job)
 
-    if txt_path and txt_path.exists():
-        resume_text = txt_path.read_text(encoding="utf-8")
-
-    prompt = prompt_mod.build_prompt(job=job, tailored_resume=resume_text)
-
-    # Release the lock so the job stays available
-    release_lock(job["url"])
-
-    # Write prompt file
     config.ensure_dirs()
-    site_slug = (job.get("site") or "unknown")[:20].replace(" ", "_")
-    prompt_file = config.LOG_DIR / f"prompt_{site_slug}_{job['title'][:30].replace(' ', '_')}.txt"
-    prompt_file.write_text(prompt, encoding="utf-8")
+    site_slug = re.sub(r"[^\w-]+", "_", job.get("site") or "unknown")[:20]
+    title_slug = re.sub(r"[^\w-]+", "_", job["title"])[:30]
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    prompt_file = config.LOG_DIR / f"prompt_{stamp}_{site_slug}_{title_slug}.txt"
+    private_write_text(prompt_file, prompt)
 
-    # Write MCP config for reference
     port = BASE_CDP_PORT + worker_id
     mcp_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
-    mcp_path.write_text(json.dumps(_make_mcp_config(port)), encoding="utf-8")
+    private_write_text(mcp_path, json.dumps(_make_mcp_config(port)))
 
     return prompt_file
 
@@ -650,12 +604,14 @@ def run_job(
     log_dir: Path | None = None,
     agent: str | None = None,
     telemetry_attempt_id: int | None = None,
+    control: RunControl | None = None,
 ) -> tuple[str, int]:
     """Spawn an agent session for one job application.
 
     Returns:
         Tuple of (status_string, duration_ms).
     """
+    control = control if control is not None else RunControl()
     resume_path = job.get("tailored_resume_path")
     txt_path = Path(resume_path).with_suffix(".txt") if resume_path else None
     resume_text = ""
@@ -665,6 +621,7 @@ def run_job(
 
     worker_dir = reset_worker_dir(worker_id)
     profile = config.load_profile()
+    secrets = known_secrets(profile)
 
     agent_prompt = prompt_mod.build_prompt(
         job=job,
@@ -682,10 +639,7 @@ def run_job(
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"
 
     if backend.name == "claude":
-        mcp_config_path.write_text(
-            json.dumps(_make_mcp_config(port, mail_context)),
-            encoding="utf-8",
-        )
+        private_write_text(mcp_config_path, json.dumps(_make_mcp_config(port, mail_context)))
 
     env = os.environ.copy()
     env.pop("CLAUDECODE", None)
@@ -718,7 +672,7 @@ def run_job(
     )
 
     log_dir = log_dir or config.LOG_DIR
-    log_dir.mkdir(parents=True, exist_ok=True)
+    private_directory(log_dir)
 
     worker_log = log_dir / f"worker-{worker_id}.log"
     ts_header = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -741,8 +695,8 @@ def run_job(
     normal_exit = False
 
     try:
-        if _quota_exhausted.is_set():
-            return "usage_exhausted", 0
+        if control.stop_event.is_set():
+            return ("usage_exhausted" if control.quota_exhausted.is_set() else "skipped"), 0
 
         proc = subprocess.Popen(
             cmd,
@@ -757,11 +711,8 @@ def run_job(
             start_new_session=platform.system() != "Windows",
         )
 
-        with _claude_lock:
-            if _quota_exhausted.is_set():
-                return "usage_exhausted", 0
-
-            _claude_procs[worker_id] = proc
+        if not control.register(worker_id, proc):
+            return ("usage_exhausted" if control.quota_exhausted.is_set() else "skipped"), 0
 
         def expire(process):
             if process.poll() is None:
@@ -790,7 +741,7 @@ def run_job(
         final_message = ""
         simplify_call_ids: set[str] = set()
 
-        with worker_log.open("a", encoding="utf-8", buffering=1) as lf:
+        with redacted_log(worker_log, secrets, buffering=1) as lf:
             lf.write(log_header)
 
             for line in proc.stdout:
@@ -832,7 +783,8 @@ def run_job(
                             )
 
                         local_quota = True
-                        _stop_for_quota(worker_id)
+                        if control.stop_for_quota(worker_id):
+                            add_event(f"[W{worker_id}] Token allowance exhausted — stopping")
                         lf.write("Token allowance exhausted.\n")
                         break
 
@@ -870,13 +822,10 @@ def run_job(
                                 inp = block.get("input", {})
 
                                 if "url" in inp:
-                                    desc = f"{name} {inp['url'][:60]}"
+                                    desc = f"{name} {redact_secrets(str(inp['url']), secrets)[:60]}"
 
                                 elif "ref" in inp:
-                                    desc = (
-                                        f"{name} "
-                                        f"{inp.get('element', inp.get('text', ''))}"
-                                    )[:50]
+                                    desc = f"{name} element"
 
                                 elif "fields" in inp:
                                     desc = f"{name} ({len(inp['fields'])} fields)"
@@ -961,7 +910,7 @@ def run_job(
                             )
 
                             if (
-                                not _quota_exhausted.is_set()
+                                not control.quota_exhausted.is_set()
                                 and (
                                     tool_calls
                                     >= config.DEFAULTS["max_tool_calls"]
@@ -1026,12 +975,13 @@ def run_job(
 
                     if is_usage_exhausted_line(line):
                         local_quota = True
-                        _stop_for_quota(worker_id)
+                        if control.stop_for_quota(worker_id):
+                            add_event(f"[W{worker_id}] Token allowance exhausted — stopping")
                         break
 
                     text_parts.append(line)
 
-        if not _quota_exhausted.is_set():
+        if not control.quota_exhausted.is_set():
             proc.wait(
                 timeout=max(
                     0,
@@ -1042,7 +992,7 @@ def run_job(
         watchdog.cancel()
         watchdog.join()
 
-        if timed_out.is_set() and not _quota_exhausted.is_set():
+        if timed_out.is_set() and not control.quota_exhausted.is_set():
             raise subprocess.TimeoutExpired(
                 cmd,
                 config.DEFAULTS["apply_timeout"],
@@ -1051,14 +1001,14 @@ def run_job(
         returncode = proc.poll()
         normal_exit = (
             returncode == 0
-            and not _quota_exhausted.is_set()
+            and not control.quota_exhausted.is_set()
             and not timed_out.is_set()
         )
 
         if returncode is not None:
             proc = None
 
-        if returncode and returncode < 0 and not _quota_exhausted.is_set():
+        if returncode and returncode < 0 and not control.quota_exhausted.is_set():
             record_agent_reflection("", "skipped", dry_run=dry_run)
 
             return "skipped", int((time.monotonic() - start) * 1000)
@@ -1074,7 +1024,7 @@ def run_job(
             ):
                 text_parts.append(last_message)
 
-                with worker_log.open("a", encoding="utf-8") as lf:
+                with redacted_log(worker_log, secrets) as lf:
                     lf.write(last_message + "\n")
 
         output = "\n".join(text_parts)
@@ -1115,7 +1065,7 @@ def run_job(
 
             return result, duration_ms
 
-        if _quota_exhausted.is_set():
+        if control.quota_exhausted.is_set():
             uncertain = (
                 submission_possible
                 or (prompt_dispatched and not local_quota)
@@ -1145,7 +1095,7 @@ def run_job(
     except Exception as e:
         duration_ms = int((time.monotonic() - start) * 1000)
 
-        if _quota_exhausted.is_set():
+        if control.quota_exhausted.is_set():
             uncertain = (
                 submission_possible
                 or (prompt_dispatched and not local_quota)
@@ -1174,12 +1124,13 @@ def run_job(
 
             return "needs_review:execution_timeout", duration_ms
 
-        add_event(f"[W{worker_id}] ERROR: {str(e)[:40]}")
+        safe_error = redact_secrets(str(e), secrets)
+        add_event(f"[W{worker_id}] ERROR: {safe_error[:40]}")
 
         update_state(
             worker_id,
             status="needs_review",
-            last_action=f"ERROR: {str(e)[:25]}",
+            last_action=f"ERROR: {safe_error[:25]}",
         )
         record_agent_reflection(
             "",
@@ -1201,8 +1152,7 @@ def run_job(
             if watchdog.ident is not None:
                 watchdog.join()
 
-        with _claude_lock:
-            _claude_procs.pop(worker_id, None)
+        control.unregister(worker_id)
 
         if proc is not None:
             if proc.poll() is None:
@@ -1317,6 +1267,7 @@ def worker_loop(
     agent: str | None = None,
     continuous: bool = False,
     telemetry_run_id: str | None = None,
+    control: RunControl | None = None,
 ) -> tuple[int, int]:
     """Run jobs sequentially until limit is reached or queue is empty.
 
@@ -1334,13 +1285,14 @@ def worker_loop(
     Returns:
         Tuple of (applied_count, failed_count).
     """
+    control = control if control is not None else RunControl()
     applied = 0
     failed = 0
     jobs_done = 0
     empty_polls = 0
     port = BASE_CDP_PORT + worker_id
 
-    while not _stop_event.is_set():
+    while not control.stop_event.is_set():
         if limit is not None and jobs_done >= limit:
             break
 
@@ -1377,16 +1329,16 @@ def worker_loop(
             )
 
             if empty_polls == 1:
-                add_event(f"[W{worker_id}] Queue empty, polling every {POLL_INTERVAL}s...")
+                add_event(f"[W{worker_id}] Queue empty, polling every {control.poll_interval}s...")
 
             # Use Event.wait for interruptible sleep
-            if _stop_event.wait(timeout=POLL_INTERVAL):
+            if control.stop_event.wait(timeout=control.poll_interval):
                 break  # Stop was requested during wait
             continue
 
         empty_polls = 0
 
-        if _quota_exhausted.is_set():
+        if control.stop_event.is_set():
             release_quota_job(job)
             break
 
@@ -1416,6 +1368,7 @@ def worker_loop(
                 agent=agent,
                 log_dir=log_dir,
                 telemetry_attempt_id=attempt_id,
+                control=control,
             )
 
             # check if llm correctly categorized dry run applicationss
@@ -1497,7 +1450,7 @@ def worker_loop(
         except KeyboardInterrupt:
             release_lock(job["url"])
 
-            if _stop_event.is_set():
+            if control.stop_event.is_set():
                 break
             add_event(f"[W{worker_id}] Job skipped (Ctrl+C)")
             continue
@@ -1505,7 +1458,7 @@ def worker_loop(
         except ChromeStartupError as e:
             result = "failed:browser_startup_error"
 
-            if _quota_exhausted.is_set():
+            if control.quota_exhausted.is_set():
                 result = "usage_exhausted"
                 release_quota_job(job)
                 break
@@ -1567,7 +1520,7 @@ def worker_loop(
         status="done",
         last_action=(
             "token exhausted"
-            if _quota_exhausted.is_set()
+            if control.quota_exhausted.is_set()
             else "finished"
         ),
     )
@@ -1586,7 +1539,7 @@ def archive_review(
 ) -> None:
     source = next(worker_dir.rglob("review.png"), None)
 
-    if source is None:
+    if source is None or source.is_symlink() or not source.is_file():
         return
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -1594,7 +1547,9 @@ def archive_review(
     company = re.sub(r"[^\w-]+", "_", job.get("site") or "unknown")[:40]
     filename = f"{timestamp}_w{worker_id}_{company}_{title}.png"
 
-    config.REVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    private_directory(config.REVIEW_DIR)
+    if os.name == "posix":
+        source.chmod(0o600)
 
     destination = config.REVIEW_DIR / filename
     shutil.move(source, destination)
@@ -1627,17 +1582,14 @@ def main(limit: int | None = None, target_url: str | None = None,
         limit: Maximum application attempts. None means unlimited.
         continuous: Whether to continue polling when the queue is empty.
     """
-    global POLL_INTERVAL
-    POLL_INTERVAL = poll_interval
-    _stop_event.clear()
-    _quota_exhausted.clear()
+    control = RunControl(poll_interval=poll_interval)
 
     config.ensure_dirs()
 
     run_log_dir = config.LOG_DIR / datetime.now().strftime(
         "%Y%m%d_%H%M%S_%f"
     )
-    run_log_dir.mkdir(parents=True, exist_ok=False)
+    private_directory(run_log_dir, exist_ok=False)
 
     console = get_console()
 
@@ -1655,7 +1607,7 @@ def main(limit: int | None = None, target_url: str | None = None,
         init_worker(i)
 
     worker_label = f"{workers} worker{'s' if workers > 1 else ''}"
-    console.print(f"Launching apply pipeline ({mode_label}, {worker_label}, poll every {POLL_INTERVAL}s)...")
+    console.print(f"Launching apply pipeline ({mode_label}, {worker_label}, poll every {control.poll_interval}s)...")
     console.print(f"Logs: {run_log_dir}")
     console.print("[dim]Ctrl+C = skip current job(s) | Ctrl+C x2 = stop[/dim]")
 
@@ -1668,23 +1620,13 @@ def main(limit: int | None = None, target_url: str | None = None,
 
         if _ctrl_c_count == 1:
             console.print("\n[yellow]Skipping current job(s)... (Ctrl+C again to STOP)[/yellow]")
-            # Kill all active Claude processes to skip current jobs
-            with _claude_lock:
-                for wid, cproc in list(_claude_procs.items()):
-                    if cproc.poll() is None:
-                        _kill_process_tree(cproc.pid)
+            control.interrupt_active()
 
         else:
             console.print("\n[red bold]STOPPING[/red bold]")
-            _stop_event.set()
-            with _claude_lock:
-                for wid, cproc in list(_claude_procs.items()):
-                    if cproc.poll() is None:
-                        _kill_process_tree(cproc.pid)
+            control.request_stop()
             kill_all_chrome()
             raise KeyboardInterrupt
-
-    signal.signal(signal.SIGINT, _sigint_handler)
 
     run_id = telemetry.start_run(
         run_log_dir.name,
@@ -1695,7 +1637,7 @@ def main(limit: int | None = None, target_url: str | None = None,
     )
 
     try:
-        with Live(
+        with control.signal_handlers(_sigint_handler), Live(
             get_renderable=lambda: render_full(dry_run=dry_run),
             console=console,
             refresh_per_second=2,
@@ -1716,6 +1658,7 @@ def main(limit: int | None = None, target_url: str | None = None,
                     log_dir=run_log_dir,
                     agent=agent,
                     telemetry_run_id=run_id,
+                    control=control,
                 )
 
             else:
@@ -1749,6 +1692,7 @@ def main(limit: int | None = None, target_url: str | None = None,
                             log_dir=run_log_dir,
                             agent=agent,
                             telemetry_run_id=run_id,
+                            control=control,
                         ): i
                         for i in range(workers)
                     }
@@ -1773,13 +1717,13 @@ def main(limit: int | None = None, target_url: str | None = None,
         console.print(f"\n[bold]Done: {total_applied} applied, {total_failed} failed{cost}[/bold]")
         console.print(f"Logs: {run_log_dir}")
 
-        if _quota_exhausted.is_set():
+        if control.quota_exhausted.is_set():
             console.print("[bold red]TOKEN EXHAUSTED — application pipeline stopped.[/bold red]")
             raise SystemExit(75)
 
     except KeyboardInterrupt:
         pass
     finally:
-        _stop_event.set()
+        control.request_stop()
         telemetry.finish_run(run_id)
         kill_all_chrome()

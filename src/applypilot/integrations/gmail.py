@@ -1,6 +1,3 @@
-import os
-from tempfile import NamedTemporaryFile
-
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -13,6 +10,8 @@ from applypilot.config import (
     GMAIL_TOKEN_PATH,
     load_profile,
 )
+
+from applypilot.security import private_directory, private_write_text
 
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly"
@@ -28,24 +27,8 @@ class GmailMailboxMismatch(RuntimeError):
 
 
 def _save_token(credentials) -> None:
-    GMAIL_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path = None
-    try:
-        with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=GMAIL_DIR,
-            delete=False,
-        ) as file:
-            path = file.name
-            file.write(credentials.to_json())
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(path, GMAIL_TOKEN_PATH)
-    finally:
-        if path is not None and os.path.exists(path):
-            os.unlink(path)
-
+    private_directory(GMAIL_DIR)
+    private_write_text(GMAIL_TOKEN_PATH, credentials.to_json())
 
 
 def get_gmail_service(*, interactive: bool = False):

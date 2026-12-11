@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 from applypilot import config
+from applypilot.security import private_directory
 from applypilot.learning.memory import load_agent_context, load_applicant_knowledge
 from applypilot.learning.reflection import PROTOCOL
 
@@ -556,7 +557,7 @@ def build_prompt(job: dict, tailored_resume: str,
 
     name_slug = personal["full_name"].replace(" ", "_")
     dest_dir = worker_dir or config.APPLY_WORKER_DIR / "current"
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    private_directory(dest_dir)
     resume_pdf = dest_dir / f"{name_slug}_Resume.pdf"
 
     if source != resume_pdf.resolve():

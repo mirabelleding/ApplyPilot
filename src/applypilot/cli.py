@@ -253,7 +253,7 @@ def apply(
     ),
     gen: bool = typer.Option(
         False, "--gen",
-        help="Generate prompt file for manual debugging instead of running.",
+        help="Generate a private diagnostic prompt with reusable credentials omitted.",
     ),
     mark_applied: Optional[str] = typer.Option(
         None, "--mark-applied",
@@ -378,6 +378,7 @@ def apply(
             console.print("[red]No matching job found for that URL.[/red]")
             raise typer.Exit(code=1)
         console.print(f"[green]Wrote prompt to:[/green] {prompt_file}")
+        console.print("[yellow]Portal password omitted; this file still contains personal data.[/yellow]")
         console.print("\n[bold]Run manually:[/bold]")
         command = build_manual_command(
             agent=backend.name,

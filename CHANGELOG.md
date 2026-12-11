@@ -1,15 +1,32 @@
 # Changelog
 
-All notable changes to ApplyPilot will be documented in this file.
+Selected changes to ApplyPilot-Laboratoire. Earlier upstream release notes
+are retained for provenance; Git history provides the detailed record.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
+## [0.4.0] — Laboratoire development
 
 ### Added
-- **Codex provider support** - added Codex as an LLM provider option for scoring, tailoring,
-  cover letters, and apply-time automation
+
+- Codex support for preparation and browser-driven application execution.
+- Expanded public ATS discovery, freshness tracking and canonical vacancy deduplication.
+- Persistent agent learning, grouped knowledge resolution and scoped recruitment account hints.
+- Optional Simplify Copilot and read-only recruitment mailbox integrations.
+- Persistent execution telemetry, normalized token usage and quota exhaustion handling.
+- Strict nested Pydantic validation, configurable browser dimensions and the `pilot` CLI alias.
+- Automated cross-version testing on Python 3.11–3.13.
+- Installed Git revision provenance and local checkout dirty-state detection.
+- Run-scoped agent process and cancellation control.
+- Private diagnostic artefacts, credential redaction and security documentation.
+
+### Changed
+
+- Renamed the distribution to `applypilot-laboratoire`; retained the `applypilot` import namespace.
+- Resolved version information from installed package metadata.
+- Removed inherited manual ATS domain detection; preserved historical manual records.
+- Removed obsolete CI and PyPI publication workflows.
+- Reorganized the README, example configuration and development documentation.
+
+## Upstream release history
 
 ## [0.2.0] - 2026-02-17
 
