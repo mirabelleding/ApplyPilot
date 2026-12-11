@@ -1,22 +1,23 @@
-<!-- logo here -->
+> **⚠️ ApplyPilot** is the original open-source project, created by
+> [Pickle-Pixel](https://github.com/Pickle-Pixel) and first published
+> on GitHub on **February 17, 2026**. Neither this fork nor the original
+> project is affiliated with applypilot.app, useapplypilot.com, or
+> any other commercial product using the "ApplyPilot" name.
 
-> **⚠️ ApplyPilot** is the original open-source project, created by [Pickle-Pixel](https://github.com/Pickle-Pixel) and first published on GitHub on **February 17, 2026**. We are **not affiliated** with applypilot.app, useapplypilot.com, or any other product using the "ApplyPilot" name. These sites are **not associated with this project** and may misrepresent what they offer. If you're looking for the autonomous, open-source job application agent — you're in the right place.
+# ApplyPilot-Laboratoire
 
-# ApplyPilot
+An extended fork of [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)
+exploring adaptive automation, with an emphasis on thoughtful engineering,
+execution quality, and user experience.
 
-**Applied to 1,000 jobs in 2 days. Fully autonomous. Open source.**
-
-[![PyPI version](https://img.shields.io/pypi/v/applypilot?color=blue)](https://pypi.org/project/applypilot/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/Pickle-Pixel/ApplyPilot?style=social)](https://github.com/Pickle-Pixel/ApplyPilot)
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/S6S01UL5IO)
+[![Upstream PyPI](https://img.shields.io/pypi/v/applypilot?label=upstream%20PyPI)](https://pypi.org/project/applypilot/)
+[![Upstream Repository](https://img.shields.io/badge/upstream-ApplyPilot-lightgrey?logo=github)](https://github.com/Pickle-Pixel/ApplyPilot)
 
+[![Tests](https://github.com/mirabelleding/ApplyPilot-Laboratoire/actions/workflows/tests.yml/badge.svg?branch=mi77-lab)](https://github.com/mirabelleding/ApplyPilot-Laboratoire/actions/workflows/tests.yml)
 
-https://github.com/user-attachments/assets/7ee3417f-43d4-4245-9952-35df1e77f2df
-
-
-## About This Fork
+## About This Fork ☕️
 
 Built upon the original ApplyPilot with an emphasis on application
 success, execution efficiency, adaptability, and user experience.
@@ -25,102 +26,211 @@ Developed around the idea that autonomous systems should evolve through
 experience, reduce repetitive intervention, and accommodate individual
 preferences without introducing unnecessary complexity.
 
-## What It Does
+**Key areas of development include:**
 
-ApplyPilot is a 6-stage autonomous job application pipeline. It discovers jobs across 5+ boards, scores them against your resume with AI, tailors your resume per job, writes cover letters, and **submits applications for you**. It navigates forms, uploads documents, answers screening questions, all hands-free.
+- Expanded vacancy discovery, canonical deduplication, and availability tracking.
+- Persistent agent learning and interactive applicant knowledge resolution.
+- Shared recruitment account management across execution sessions.
+- Deterministic browser integrations and adaptive application workflows.
+- Execution observability, token economics, and persistent telemetry.
+- Structured configuration validation and customizable application policies.
 
-Three commands. That's it.
+## Installation
+
+Install ApplyPilot-Laboratoire directly from GitHub:
 
 ```bash
-pip install applypilot
-pip install --no-deps python-jobspy && pip install pydantic tls-client requests markdownify regex
-applypilot init          # one-time setup: resume, profile, preferences, API keys
-applypilot doctor        # verify your setup — shows what's installed and what's missing
-applypilot run           # discover > enrich > score > tailor > cover letters
-applypilot run -w 4      # same but parallel (4 threads for discovery/enrichment)
-applypilot apply         # autonomous browser-driven submission
-applypilot apply -w 3    # parallel apply (3 Chrome instances)
-applypilot apply --dry-run  # fill forms without submitting
+pip install "applypilot @ git+https://github.com/mirabelleding/ApplyPilot-Laboratoire.git"
 ```
 
-> **Why two install commands?** `python-jobspy` pins an exact numpy version in its metadata that conflicts with pip's resolver, but works fine at runtime with any modern numpy. The `--no-deps` flag bypasses the resolver; the second command installs jobspy's actual runtime dependencies. Everything except `python-jobspy` installs normally.
+To include the optional Gmail and Simplify Copilot integrations:
 
----
+```bash
+pip install "applypilot[gmail,simplify] @ git+https://github.com/mirabelleding/ApplyPilot-Laboratoire.git"
+```
 
-## Two Paths
+Install JobSpy separately if job board discovery is required:
 
-### Full Pipeline (recommended)
-**Requires:** Python 3.11+, Node.js (for npx), Gemini API key (free), Claude Code CLI, Chrome
+```bash
+pip install --no-deps python-jobspy
+pip install pydantic tls-client requests markdownify regex
+```
+*JobSpy is installed separately with `--no-deps` to avoid its
+restrictive dependency constraints.*
 
-Runs all 6 stages, from job discovery to autonomous application submission. This is the full power of ApplyPilot.
+Initialize and verify your configuration:
 
-### Discovery + Tailoring Only
-**Requires:** Python 3.11+, Gemini API key (free)
+```bash
+applypilot init
+applypilot doctor
+```
 
-Runs stages 1-5: discovers jobs, scores them, tailors your resume, generates cover letters. You submit applications manually with the AI-prepared materials.
+Both `pilot` and `applypilot` invoke the same CLI and can be used interchangeably.
 
----
+## Overview
+
+ApplyPilot provides a modular, AI-assisted job application pipeline encompassing vacancy discovery, job-fit evaluation, résumé tailoring, cover letter generation, and autonomous application submission.
+
+Each stage can be executed independently or as part of an integrated workflow, with configurable execution settings, applicant preferences, and human review where necessary.
+
+```bash
+applypilot init             # Initialize applicant profile and configuration
+applypilot doctor           # Verify environment and configuration
+applypilot run              # Execute the application preparation pipeline
+applypilot run -w 4         # Use 4 parallel discovery/enrichment workers
+applypilot apply            # Execute eligible applications
+applypilot apply -w 3       # Use 3 parallel browser workers
+applypilot apply --dry-run  # Execute applications without final submission
+```
+
 
 ## The Pipeline
 
-| Stage | What Happens |
-|-------|-------------|
-| **1. Discover** | Discovers vacancies via JobSpy, Workday, Greenhouse, Lever, Ashby, and direct career sites; tracks availability and canonical vacancy identities |
-| **2. Enrich** | Fetches full job descriptions via JSON-LD, CSS selectors, or AI-powered extraction |
-| **3. Score** | AI rates every job 1-10 based on your resume and preferences. Only high-fit jobs proceed |
-| **4. Tailor** | AI rewrites your resume per job: reorganizes, emphasizes relevant experience, adds keywords. Never fabricates |
-| **5. Cover Letter** | AI generates a targeted cover letter per job |
-| **6. Auto-Apply** | Claude Code navigates application forms, fills fields, uploads documents, answers questions, and submits |
+ApplyPilot separates vacancy discovery and application preparation from autonomous application execution. The preparation pipeline consists of modular stages that can be executed sequentially, concurrently, or individually.
 
-Each stage is independent. Run them all or pick what you need.
+| Stage | Description |
+|---|---|
+| Discover | Multi-source vacancy discovery, canonical deduplication, and availability tracking |
+| Enrich | Extraction and consolidation of job descriptions |
+| Score | LLM-based evaluation of candidate–position compatibility |
+| Tailor | Position-specific résumé adaptation |
+| Cover | Generation of targeted cover letters |
+| PDF | Conversion of application documents to PDF |
+| Apply | Autonomous browser-driven application execution |
 
----
+Stages can be executed independently or combined into an integrated workflow. Résumé tailoring, cover letter generation, and automated submission are optional, allowing the pipeline to accommodate different application strategies.
 
-## ApplyPilot vs The Alternatives
+### 1. Discover
 
-| Feature | ApplyPilot | AIHawk | Manual |
-|---------|-----------|--------|--------|
-| Job discovery | 5 boards + Workday + direct sites | LinkedIn only | One board at a time |
-| AI scoring | 1-10 fit score per job | Basic filtering | Your gut feeling |
-| Resume tailoring | Per-job AI rewrite | Template-based | Hours per application |
-| Auto-apply | Full form navigation + submission | LinkedIn Easy Apply only | Click, type, repeat |
-| Supported sites | Indeed, LinkedIn, Glassdoor, ZipRecruiter, Google Jobs, 46 Workday portals, 28 direct sites | LinkedIn | Whatever you open |
-| License | AGPL-3.0 | MIT | N/A |
+Discovers vacancies across multiple sources:
 
----
+- Job boards through JobSpy
+- Workday employer portals
+- Greenhouse, Lever, and Ashby public APIs
+- Direct career sites through SmartExtract
+
+Discovery incorporates canonical vacancy identification, cross-source deduplication, posting freshness assessment, provider-level concurrency controls, and employer board health monitoring.
+
+Original discovery records are retained, while recognized duplicate vacancies share a canonical processing queue for subsequent pipeline stages.
+
+*Unknown posting dates are retained. Failed board requests do not mark vacancies closed. Remote eligibility is inferred from available posting metadata and must still be verified before applying.*
+
+### 2. Enrich
+
+Retrieves complete job descriptions from discovered vacancies through a layered extraction strategy:
+
+1. JSON-LD structured data
+2. CSS selector-based extraction
+3. LLM-assisted extraction for unrecognized page structures
+
+Enriched descriptions provide the contextual information required for compatibility assessment and application document preparation.
+
+### 3. Score
+
+Evaluates vacancies against the applicant's résumé, professional experience, skills, and configured preferences using the selected LLM provider.
+
+Each vacancy receives a fit score on a scale of 1–10, incorporating both candidate suitability and position desirability according to configurable scoring weights.
+
+The minimum score threshold determines eligibility for subsequent processing. Failed LLM invocations remain retryable rather than being interpreted as low-fit evaluations.
+
+### 4. Tailor
+
+Generates a position-specific résumé by reorganizing existing experience, emphasizing relevant qualifications, and incorporating appropriate terminology from the job description.
+
+Applicant-defined `resume_facts` and skill boundaries constrain the tailoring process, preserving factual accuracy without introducing unsupported qualifications or experience.
+
+When résumé tailoring is disabled, the original résumé is retained for application submission.
+
+### 5. Cover
+
+Generates a targeted cover letter based on the job description, applicant profile, and relevant professional experience.
+
+Cover letters are prepared in advance and made available to application agents where required.
+
+### 6. Apply
+
+Executes applications through the configured Claude Code or Codex agent, using Playwright MCP for browser interaction.
+
+Application execution encompasses:
+
+- Form navigation and completion
+- Document uploads and screening question responses
+- Recruitment account registration and session management
+- Optional Simplify Copilot and Gmail integrations
+- Application submission and outcome classification
+- Structured agent reflection and persistent learning
+
+Parallel workers share applicant knowledge, operational lessons, and recruitment account observations across execution sessions.
+
+Application progress, outcomes, and token consumption are displayed through a live terminal dashboard, with persistent measurements retained for historical analysis.
+
+Applications requiring additional information, explicit authorization, or human participation are classified for subsequent review.
+
+See [CLI Reference](#cli-reference) for stage selection and execution options.
+
 
 ## Requirements
 
 | Component | Required For | Details |
-|-----------|-------------|---------|
-| Python 3.11+ | Everything | Core runtime |
-| Node.js 18+ | Auto-apply | Needed for `npx` to run Playwright MCP server |
-| Gemini API key | Scoring, tailoring, cover letters | Free tier (15 RPM / 1M tokens/day) is enough |
-| Chrome/Chromium | Auto-apply | Auto-detected on most systems |
-| Claude Code CLI | Auto-apply | Install from [claude.ai/code](https://claude.ai/code) |
+|---|---|---|
+| Python 3.11+ | Core runtime | Required for all pipeline stages |
+| LLM provider | Scoring, résumé tailoring, cover letter generation | Gemini, OpenAI, Codex, or a local OpenAI-compatible endpoint |
+| Node.js 18+ | Browser automation | Required for the Playwright MCP server via `npx` |
+| Chrome/Chromium | Browser automation | Automatically detected on supported systems |
+| Application agent | Autonomous application execution | Claude Code or Codex CLI |
 
-**Gemini API key is free.** Get one at [aistudio.google.com](https://aistudio.google.com). OpenAI and local models (Ollama/llama.cpp) are also supported.
+### LLM Providers
+
+The LLM provider used for scoring and document generation is configured independently of the application agent.
+
+| Provider | Configuration |
+|---|---|
+| Gemini | `GEMINI_API_KEY` |
+| OpenAI | `OPENAI_API_KEY` |
+| Local | `LLM_URL` and optional `LLM_API_KEY` |
+| Codex | Authenticated Codex CLI |
+
+### Application Agents
+
+- [Claude Code](https://claude.ai/code)
+- [Codex CLI](https://github.com/openai/codex)
+
+The application agent and its model can be configured through environment variables or CLI arguments.
+
+Run `applypilot doctor` to verify the configured environment and dependencies.
+
 
 ### Optional
 
-| Component | What It Does |
+| Component | Usage |
 |-----------|-------------|
 | CapSolver API key | Solves CAPTCHAs during auto-apply (hCaptcha, reCAPTCHA, Turnstile, FunCaptcha). Without it, CAPTCHA-blocked applications just fail gracefully |
-
-> **Note:** python-jobspy is installed separately with `--no-deps` because it pins an exact numpy version in its metadata that conflicts with pip's resolver. It works fine with modern numpy at runtime.
 
 ---
 
 ## Configuration
 
-All generated by `applypilot init`:
+User configuration is initialized through `applypilot init`:
 
 ### `profile.json`
-Your personal data in one structured file: contact info, work authorization, compensation, experience, skills, resume facts (preserved during tailoring), and EEO defaults. Powers scoring, tailoring, and form auto-fill.
+
+Structured applicant information, including contact details, work authorization,
+compensation, experience, skills, demographic disclosure preferences, consent
+preferences, and application-specific instructions.
+
+Configuration is validated using strict nested Pydantic models. Unknown
+schema fields and invalid types are rejected, while explicitly extensible
+mappings remain supported.
+
+Validation preserves the original configuration values without implicit
+coercion or mutation.
+
+See [`examples/profile.example.json`](examples/profile.example.json) for
+the supported profile structure.
 
 ### `searches.yaml`
 Job search queries, target titles, locations, and discovery providers. Configuration is validated before execution.
-*Unknown posting dates are retained. Failed board requests do not mark vacancies closed. Remote eligibility is inferred from available posting metadata and must still be verified before applying.*
+
 
 ### `.env`
 
@@ -137,81 +247,58 @@ APPLYPILOT_AGENT=codex
 # Resume tailoring
 APPLYPILOT_TAILOR_RESUME=false
 ```
-
 | Variable | Description |
 |---|---|
 | `LLM_PROVIDER` | LLM provider: `gemini`, `openai`, `local`, or `codex` |
-| `LLM_MODEL` | Model used for LLM-powered pipeline stages |
-| `APPLYPILOT_AGENT` | Browser automation backend: `claude` or `codex` |
-| `APPLYPILOT_TAILOR_RESUME` | Use tailored résumés (`true`) or the original résumé (`false`). Defaults to `true`. |
-| `APPLYPILOT_SIMPLIFY_ENABLED` | Enable Simplify Copilot autofill integration. Defaults to `false`. |
+| `LLM_MODEL` | Model used for LLM-powered preparation stages |
+| `APPLYPILOT_AGENT` | Application agent backend: `claude` or `codex` |
+| `APPLYPILOT_MODEL` | Model used for application execution |
+| `APPLYPILOT_TAILOR_RESUME` | Enable position-specific résumé tailoring. Defaults to `true`. |
+| `APPLYPILOT_GMAIL_ENABLED` | Enable recruitment mailbox integration. Defaults to `false`. |
+| `APPLYPILOT_SIMPLIFY_ENABLED` | Enable Simplify Copilot integration. Defaults to `false`. |
+| `APPLYPILOT_WINDOW_SIZE` | Chrome window dimensions in `width,height` format. Defaults to `1024,768`. |
+| `APPLYPILOT_VIEWPORT_SIZE` | Playwright viewport dimensions in `widthxheight` format. Defaults to `1280x900`. |
+| `CHROME_PATH` | Override the browser executable path |
+| `APPLYPILOT_DIR` | Override the application data directory. Defaults to `~/.applypilot/`. |
+
+See [examples/.env.example](examples/.env.example) for an example
+environment configuration.
 
 *When tailoring is disabled, the original résumé is used for applications.*
 
-### Package configs (shipped with ApplyPilot)
+### Packaged Configuration
 - `config/employers.yaml` - Workday employer registry
 - `config/greenhouse.yaml`, `config/lever.yaml`, `config/ashby.yaml` - Public ATS employer registries; optional overrides in `~/.applypilot/`
-- `config/sites.yaml` - Direct career sites (30+), blocked sites, base URLs, manual ATS domains
-- `config/searches.example.yaml` - Example search configuration
+- `config/sites.yaml` - Direct career site configurations, blocked sites, base URLs, manual ATS domains
+- `config/searches.default.yaml` - Default search configuration and initialization template
 
----
-
-## How Stages Work
-
-### Discover
-Queries supported job boards via JobSpy, Workday employer portals, Greenhouse, Lever and Ashby public APIs, and direct career sites via SmartExtract. Tracks board health and ATS vacancy availability. Original discovery records are retained; recognized duplicate vacancies share a canonical processing queue for enrichment, scoring, tailoring, cover letters, and application acquisition.
-
-### Enrich
-Visits each job URL and extracts the full description. 3-tier cascade: JSON-LD structured data, then CSS selector patterns, then AI-powered extraction for unknown layouts.
-
-### Score
-AI scores every job 1-10 against your profile. 9-10 = strong match, 7-8 = good, 5-6 = moderate, 1-4 = skip. Only jobs above your threshold proceed to tailoring.
-
-### Tailor
-Generates a custom resume per job: reorders experience, emphasizes relevant skills, incorporates keywords from the job description. Your `resume_facts` (companies, projects, metrics) are preserved exactly. The AI reorganizes but never fabricates.
-
-### Cover Letter
-Writes a targeted cover letter per job referencing the specific company, role, and how your experience maps to their requirements.
-
-### Auto-Apply
-Claude Code launches a Chrome instance, navigates to each application page, detects the form type, fills personal information and work history, uploads the tailored resume and cover letter, answers screening questions with AI, and submits. A live dashboard shows progress in real-time.
-
-The Playwright MCP server is configured automatically at runtime per worker. No manual MCP setup needed.
-
-```bash
-# Utility modes (no Chrome/Claude needed)
-applypilot apply --mark-applied URL    # manually mark a job as applied
-applypilot apply --mark-failed URL     # manually mark a job as failed
-applypilot apply --reset-failed        # reset all failed jobs for retry
-applypilot apply --gen --url URL       # generate prompt file for manual debugging
-```
-
----
 
 ## CLI Reference
+Both `applypilot` and `pilot` invoke the same CLI. Commands and options
+are interchangeable.
 
 ### General
 
 ```bash
-applypilot --version                    # Display installed version
-applypilot init                         # First-time setup
-applypilot doctor                       # Verify environment and configuration
-applypilot doctor --check-boards        # Check public ATS employer boards
+applypilot --version                # Display the installed version
+applypilot init                     # Initialize configuration
+applypilot doctor                   # Validate environment and configuration
+applypilot doctor --check-boards    # Check public ATS employer boards
 ```
 
 ### Pipeline
 
 ```bash
-applypilot run                          # Run all pipeline stages
-applypilot run discover enrich score    # Run selected stages
-applypilot run discover --source greenhouse  # Run a single discovery provider
-applypilot run --workers 4              # Parallel discovery/enrichment
-applypilot run --stream                 # Concurrent pipeline execution
-applypilot run --min-score 8            # Override score threshold
-applypilot run --dry-run                # Preview pipeline execution
-applypilot run --validation lenient     # Relax validation
-applypilot run --validation normal      # Standard validation (default)
-applypilot run --validation strict      # Strict validation
+applypilot run                                # Execute all preparation stages
+applypilot run discover enrich score          # Execute selected stages
+applypilot run discover --source greenhouse   # Select a discovery provider
+applypilot run --workers 4                    # Set discovery/enrichment concurrency
+applypilot run --stream                       # Execute stages concurrently
+applypilot run --min-score 8                  # Set the tailoring/cover score threshold
+applypilot run --dry-run                      # Preview stages without execution
+applypilot run --validation lenient           # Skip LLM validation and ignore banned words
+applypilot run --validation normal            # Use standard document validation
+applypilot run --validation strict            # Enforce strict document validation
 ```
 
 Available stages: `discover`, `enrich`, `score`, `tailor`, `cover`, `pdf`.
@@ -226,22 +313,23 @@ applypilot run discover --source greenhouse --source lever --source ashby --work
 
 Without `--source`, the default discovery sequence is used. Disabled ATS providers remain skipped. The discovery summary reports new and existing records, errors, attempts, elapsed time, and status (`ok`, `partial`, `failed`, or `skipped`). A partial result indicates that some discovery operations failed while others succeeded.
 
-### Auto-Apply
+### Application Execution
 
 ```bash
-applypilot apply                        # Process available applications
-applypilot apply --limit 10             # Limit application attempts
-applypilot apply --workers 3            # Parallel browser workers
-applypilot apply --min-score 8          # Minimum fit score
-applypilot apply --agent codex          # Use Codex CLI
-applypilot apply --agent claude         # Use Claude Code CLI
-applypilot apply --model MODEL          # Override agent model
-applypilot apply --dry-run              # Preview without submitting
-applypilot apply --continuous           # Poll for new jobs indefinitely
-applypilot apply --headless             # Headless browser execution
-applypilot apply --show-log             # Display terminal logs
-applypilot apply --save-page            # Archive final review page screenshots
-applypilot apply --url URL              # Target a specific application
+applypilot apply                    # Execute eligible applications
+applypilot apply --limit 10         # Limit the number of application attempts
+applypilot apply --workers 3        # Set browser worker concurrency
+applypilot apply --min-score 8      # Set the minimum fit score
+applypilot apply --agent auto       # Automatically resolve the agent backend
+applypilot apply --agent codex      # Select Codex
+applypilot apply --agent claude     # Select Claude Code
+applypilot apply --model MODEL      # Override the agent model
+applypilot apply --dry-run          # Execute without final submission
+applypilot apply --continuous       # Poll continuously for eligible vacancies
+applypilot apply --headless         # Run browsers in headless mode
+applypilot apply --show-log         # Enable terminal logging
+applypilot apply --save-page        # Archive the final application review page
+applypilot apply --url URL          # Target a specific vacancy
 ```
 
 Options can be combined:
@@ -258,14 +346,13 @@ applypilot apply \
 
 Without `--limit`, application attempts are unlimited. Batch execution terminates when the application queue is exhausted; `--continuous` polls for newly available jobs.
 
-Terminal logging is hidden by default. Detailed execution logs remain available under `~/.applypilot/logs/`.
+Terminal logging is disabled by default. Detailed execution logs remain available under `~/.applypilot/logs/`.
 
 ### Agent Learning
 
 ```bash
-applypilot --agent-open-issues          # Display outstanding issues
-applypilot --agent-resolve              # Interactive knowledge resolution
-applypilot --agent-curate               # Consolidate and curate learned memory
+applypilot --agent-open-issues      # Display unresolved agent issues
+applypilot --agent-resolve          # Resolve applicant knowledge gaps interactively
 ```
 
 The pipeline status includes the number of unresolved agent issues.
@@ -273,50 +360,142 @@ The pipeline status includes the number of unresolved agent issues.
 Learning data is shared across workers and retained between execution
 sessions.
 
-### Application Outcomes
-
-Applications are classified into distinct outcomes rather than a binary success/failure result.
-
-| Status | Description |
-|---|---|
-| `applied` | Application successfully submitted |
-| `failed` | Recoverable execution failure |
-| `excluded` | Ineligible or inapplicable job posting |
-| `needs_review` | Requires additional applicant information, configuration, or clarification |
-| `human_required` | Requires direct human participation, such as CAPTCHA or identity verification |
-
-Only unprocessed and retry-eligible failed applications are selected for autonomous execution.
-
-The live terminal dashboard displays worker activity, processed application counts, unsuccessful attempts, aggregate application outcomes, and a dynamically coloured success rate.
-
-The success rate measures successful autonomous submissions relative to applicable processed jobs, excluding jobs classified as `excluded`.
-
 #### Execution Diagnostics
 
 - Timestamped execution logs are stored under `~/.applypilot/logs/`.
 - Final application review screenshots can be archived under `~/.applypilot/reviews/` using `--save-page`.
 - Terminal logging is enabled explicitly with `--show-log`.
 
+Application agents receive relevant recruitment account observations
+rather than the complete account registry. Account hints are scoped to
+the identified authentication realm, employer, and configured portal
+identity, reducing unnecessary prompt context.
+
+See [Shared Agent Learning](docs/agent-learning.md) for implementation
+details and knowledge resolution behavior.
 
 ### Application Management
 
 ```bash
-applypilot apply --mark-applied URL     # Manually mark as applied
-applypilot apply --mark-failed URL      # Manually mark as failed
-applypilot apply --mark-failed URL --fail-reason REASON
-applypilot apply --reset-failed         # Reset failed applications for retry
-applypilot apply --gen --url URL        # Generate an application prompt
+applypilot apply --mark-applied URL                     # Record a manual submission
+applypilot apply --mark-failed URL                      # Record a manual failure
+applypilot apply --mark-failed URL --fail-reason REASON  # Record a failure with its reason
+applypilot apply --reset-failed                         # Reset failed applications and attempt counts
+applypilot apply --gen --url URL                        # Generate a prompt for manual debugging
 ```
 
 ### Monitoring
 
 ```bash
-applypilot status                       # Pipeline overview and score distribution
-applypilot status --show-sources        # Include job counts by discovery source
-applypilot dashboard                    # Open HTML dashboard
+applypilot status                   # Display pipeline statistics and score distributions
+applypilot status --show-sources    # Include discovery source statistics
+applypilot status --min-score 8     # Set the application readiness threshold
+applypilot dashboard                # Open the HTML dashboard
 ```
 
 The pipeline overview adapts to the résumé tailoring configuration. Tailoring and cover letter statistics are omitted when tailoring is disabled.
+
+## Application Outcomes and Error Classification
+
+Application outcomes are classified according to their underlying causes
+rather than represented as a binary success or failure.
+
+### Application Outcomes
+
+| Status | Description |
+|---|---|
+| `applied` | Application submitted with explicit confirmation |
+| `dry_run` | Application prepared without final submission |
+| `failed` | Technical execution failure eligible for retry under the configured policy |
+| `excluded` | Explicitly ineligible, expired, duplicate, or inapplicable vacancy |
+| `needs_review` | Unresolved information, authorization, execution, or submission state requiring review |
+| `human_required` | Requires direct human participation or involves a restricted workflow |
+
+Application status and its associated reason are persisted separately,
+allowing outcomes to be analyzed at different levels of granularity.
+
+### Reason-Based Classification
+
+The application launcher normalizes agent-reported outcomes according
+to their underlying reasons.
+
+| Classification | Representative Reasons |
+|---|---|
+| Eligibility | `not_eligible_location`, `not_eligible_salary`, `not_eligible_work_auth`, `not_eligible_employment_type`, `not_eligible_work_schedule` |
+| Vacancy availability | `expired`, `already_applied`, `not_a_job_application` |
+| Applicant knowledge and consent | `missing_screening_answer`, `missing_referral_source`, `consent_required`, `ambiguous_location` |
+| Account access | `login_issue`, `account_required`, `sso_required`, `authentication_or_account_access` |
+| Recruitment correspondence | `gmail_unavailable`, `gmail_auth_required`, `ambiguous_verification`, `email_delivery_timeout` |
+| Human verification | `captcha`, `email_verification`, `mobile_verification`, `mfa_required`, `identity_verification` |
+| Restricted workflows | `unsafe_verification`, `unsafe_permissions` |
+| Access restrictions | `site_blocked`, `cloudflare`-related restrictions |
+| Execution uncertainty | `submission_uncertain`, `no_result_line`, `execution_timeout`, `tool_call_limit` |
+| Technical interaction | `field_interaction_error` |
+
+Reason-based classification takes precedence over certain agent-reported
+statuses. For example, an expired vacancy is classified as `excluded`,
+while an unresolved login issue is classified as `needs_review`.
+
+The listed reasons are representative rather than exhaustive.
+
+### Retry Policy
+
+Unprocessed vacancies and retry-eligible failed applications are selected
+for autonomous execution, subject to the configured selection criteria.
+
+Applications completed in dry-run mode remain eligible for subsequent
+submission in live execution mode.
+
+Automatic retries are subject to an attempt limit and retry interval.
+Excluded applications and applications requiring review or human
+participation are not automatically retried.
+
+### Browser Interaction Diagnostics
+
+Failed MCP tool calls are classified independently of application-level
+outcomes to support granular execution diagnostics.
+
+| Category | Description |
+|---|---|
+| `pointer_intercepted` | Another element intercepts pointer events |
+| `element_not_visible` | Target element is hidden or not visible |
+| `element_not_enabled` | Target element is disabled |
+| `element_not_stable` | Target element is not sufficiently stable for interaction |
+| `element_detached` | Target element has been detached from the DOM |
+| `strict_mode_violation` | Locator resolves ambiguously |
+| `stale_reference` | Element reference is no longer valid in the current snapshot |
+| `browser_disconnected` | Browser or target connection has been lost |
+| `cdp_protocol_error` | Chrome DevTools Protocol interaction failure |
+| `file_upload_error` | File input or file chooser interaction failure |
+| `approval_required` | Tool execution requires approval |
+| `timeout` | Tool operation exceeds its permitted duration |
+| `unknown_error` | Unclassified tool failure |
+
+Individual tool failures do not necessarily constitute application
+failures. Agents may recover from interaction errors during execution.
+
+### Execution Constraints
+
+Application execution is bounded by a per-attempt execution timeout
+and MCP tool-call limit. Reaching either limit results in an application
+requiring review rather than an unconditional retry.
+
+Execution logs and persistent telemetry retain diagnostic information
+for subsequent analysis.
+
+### Success Rate
+
+The live terminal dashboard displays worker activity, application outcomes,
+and aggregate execution statistics.
+
+The autonomous submission success rate is calculated as:
+
+```
+applied / (processed - excluded)
+```
+
+Explicitly excluded vacancies are omitted from the denominator.
+The success rate is not calculated during dry-run execution.
 
 ## Persistent Learning
 
@@ -372,6 +551,83 @@ is updated and addressed issues are marked as resolved.
 *`MEMORY.md` and `OPEN_ISSUES.md` are generated views of the underlying
 SQLite database.*
 
+## Execution Telemetry
+
+ApplyPilot maintains persistent execution telemetry independently of
+application state, enabling historical analysis of application outcomes,
+computational expenditure, and execution efficiency.
+
+Telemetry is stored in `~/.applypilot/telemetry.db`.
+
+| Table / View | Description |
+|---|---|
+| `runs` | Execution sessions, agent configuration, timestamps, and Git versions |
+| `application_attempts` | Individual application attempts and execution measurements |
+| `run_usage` | Aggregated execution and token usage statistics per run |
+| `attempt_usage` | Detailed execution and token usage statistics per application attempt |
+
+Recorded measurements include application outcomes, execution duration,
+browser tool calls, model usage, reasoning tokens when available, and
+provider-reported costs.
+
+### Token Economics
+
+The live application dashboard displays cumulative model usage across
+workers.
+
+| Metric | Description |
+|---|---|
+| Input tokens | Total cumulative input tokens across model invocations |
+| Cached input tokens | Input tokens served from the provider's prompt cache |
+| Uncached input tokens | Input tokens not served from the read cache |
+| Output tokens | Tokens generated by the model |
+| Cache hit rate | Proportion of input tokens served from the cache |
+
+Usage is normalized across supported agent backends. Missing or incomplete
+provider measurements are tracked separately rather than assumed to be zero.
+
+Cache utilization measures computational reuse, not information relevance
+or application quality. Execution efficiency should be evaluated alongside
+application outcomes, duration, and token expenditure.
+
+### Historical Analysis
+
+```sql
+SELECT *
+FROM run_usage
+ORDER BY started_at DESC;
+```
+
+```sql
+SELECT
+    status,
+    reason,
+    COUNT(*) AS attempts,
+    AVG(duration_ms) / 1000.0 AS avg_duration_seconds,
+    SUM(input_tokens) AS input_tokens,
+    SUM(output_tokens) AS output_tokens
+FROM attempt_usage
+GROUP BY status, reason
+ORDER BY attempts DESC;
+```
+
+Underlying timestamps are stored in UTC. The `run_usage` view presents
+timestamps in the querying system's local timezone.
+
+### Usage Exhaustion
+
+When the configured agent reports quota exhaustion, ApplyPilot stops
+application execution across workers without treating quota exhaustion
+as an ordinary application failure.
+
+Interrupted jobs are released for subsequent execution. Applications
+with uncertain submission states are retained for manual review to
+avoid duplicate submissions.
+
+Execution terminates with exit code `75` when agent usage exhaustion
+is detected, allowing external orchestration to distinguish exhausted
+usage allowances from ordinary execution failures.
+
 ## Gmail Integration (Optional)
 
 ApplyPilot supports read-only Gmail access for authorized recruitment
@@ -402,11 +658,8 @@ for detailed Google Cloud configuration instructions.
 
 ### Configuration
 
-Install the optional Gmail dependencies:
-
-```bash
-pip install -e ".[gmail]"
-```
+Ensure ApplyPilot-Laboratoire is installed with the `gmail` extra.
+See [Installation](#installation).
 
 Configure the recruitment portal credentials in `profile.json`:
 
@@ -469,7 +722,7 @@ the default scoped tools and cannot select correspondence mode while their
 application context is present. Existing `gmail_reader_mcp` configurations
 remain compatible through a forwarding entry point.
 
-### Security
+### Security and Privacy
 
 - Gmail access is restricted to read-only OAuth permissions.
 - Use a dedicated mailbox rather than your personal email account.
@@ -492,11 +745,10 @@ the model. Visual fallback remains available when semantic detection fails.
 
 ### Configuration
 
-Install the optional MCP dependency (already included in the Gmail extra):
+Ensure ApplyPilot-Laboratoire is installed with the `simplify` extra.
+See [Installation](#installation).
 
-```bash
-pip install -e ".[simplify]"
-```
+The required MCP dependency is also included in the `gmail` extra.
 
 Install and configure the Simplify Copilot extension in the Chrome
 profile used by ApplyPilot.
@@ -512,16 +764,15 @@ without requiring an external autofill extension.
 
 *Defaults to `false`.*
 
----
+## Attribution and License
 
-## Contributing
+ApplyPilot-Laboratoire is derived from
+[ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot),
+originally developed by [Pickle-Pixel](https://github.com/Pickle-Pixel).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, coding standards, and PR guidelines.
+The work of the original author and upstream contributors is gratefully
+acknowledged.
 
----
-
-## License
-
-ApplyPilot is licensed under the [GNU Affero General Public License v3.0](LICENSE).
-
-You are free to use, modify, and distribute this software. If you deploy a modified version as a service, you must release your source code under the same license.
+This fork is distributed under the
+[GNU Affero General Public License v3.0](LICENSE),
+retaining the licensing terms of the upstream project.
