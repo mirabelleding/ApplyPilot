@@ -48,6 +48,23 @@ def test_activates_owned_control_never_advances(page):
     assert page.evaluate("window.advances") == 0
 
 
+def test_accessible_names_are_case_insensitive(page):
+    sidebar = SIDEBAR.replace('id="autofill"', 'id="autofill" aria-label="Autofill this page"')
+    sidebar = sidebar.replace('id="advance"', 'id="advance" aria-label="continue application"')
+    sidebar = sidebar.replace('<h2>Simplify</h2>',
+                              '<h2>Simplify</h2><button onclick="window.tabClicks++">Autofill</button>')
+    page.set_content('''<script>window.activations=0; window.advances=0;
+        window.tabClicks=0; window.native=0;</script>
+        <main><button onclick="window.native++">Autofill my application</button>
+        <button aria-label="Autofill this page" onclick="window.native++">Native</button></main>''' + sidebar)
+    result = simplify.autofill_page(page, initialization_timeout=0, completion_timeout=1)
+    assert result.ready and result.activated
+    assert page.evaluate("window.activations") == 1
+    assert page.evaluate("window.advances") == 0
+    assert page.evaluate("window.tabClicks") == 0
+    assert page.evaluate("window.native") == 0
+
+
 def test_ready_page_does_not_reactivate(page):
     page.set_content("<script>window.activations=0;</script>" + SIDEBAR.replace('id="advance" disabled', 'id="advance"'))
     result = simplify.autofill_page(page, initialization_timeout=0)

@@ -257,21 +257,26 @@ any required authentication:
    as reported by the browser. The Python integration handles detection,
    initialization, activation and readiness polling. Invoke it once per
    page, not after each field interaction.
-2. If ready is true, advance using the employer's native navigation
-   control. Refresh the snapshot if activation was attempted or current
-   references are stale. Do not audit populated fields.
+2. If ready is true, or current visual evidence shows an enabled Simplify
+   Continue Application or submission-readiness control, treat the page as
+   complete. Refresh once if activation was attempted or references are stale.
+   Proceed directly using the employer's native navigation or submission
+   control under FORM COMPLETION POLICY and FINALIZATION. Never click
+   Simplify's progression or submission controls.
 3. If activated is true but readiness is unconfirmed, refresh the form
    once and complete outstanding mandatory fields. Do not reactivate.
-4. If detection is inconclusive or no control was found, use one fresh
-   viewport screenshot. Confirm ownership visually before interacting.
+4. If detection is inconclusive or no control was found, a fresh viewport
+   screenshot is mandatory before native completion. Confirm ownership
+   visually before interacting.
    Use browser_mouse_click_xy only for a positively identified enabled
    Simplify "Autofill This Page" control if no activation was attempted.
    Never activate employer-native autofill buttons. After a visual
    activation, wait for completion and refresh the form once.
    If activation may already have occurred, inspect only; do not retry.
    If the sidebar is still processing, allow bounded completion time.
-5. Complete remaining mandatory fields and advance according to FORM
-   COMPLETION POLICY. Repeat only on the next actual application page.
+   If visual readiness is established, follow step 2 without another audit.
+5. Otherwise complete only outstanding mandatory fields and advance under
+   FORM COMPLETION POLICY. Repeat only on the next actual application page.
 
 The tool logs its structured outcome automatically. For a visual fallback,
 emit one SIMPLIFY:<STATUS> line describing observed evidence (SUCCESS,
@@ -296,13 +301,18 @@ FORM_COMPLETION_POLICY = """== FORM COMPLETION POLICY ==
   required records and blocking validation errors. Leave optional fields
   and records untouched. A field is mandatory only when explicitly required
   or necessary for valid progression; an Add button is not a requirement.
-- Treat populated fields and records as completed work.
+- Treat populated fields, records and attachments as completed work.
   Do not verify, audit, compare, rewrite or reconstruct prefilled applicant
-  information, except for the explicit limited checks
-  in COMPENSATION, CONSENT, DOCUMENTS and FINALIZATION. Correct directly
-  observed material errors; never submit a known material falsehood.
-- Use the current snapshot and advance once mandatory requirements are met.
-  Reinspect only affected controls after edits or when progression fails.
+  information. Follow COMPENSATION, CONSENT and DOCUMENTS for directly
+  observed conflicts. An apparently incomplete but non-blocking optional
+  address or other field is not a reason to edit populated information.
+- Once readiness is established, proceed directly. Do not initiate another
+  validation pass, optional field completion, document reconstruction or
+  cosmetic improvement. Intervene only for directly observed material
+  errors, explicitly unmet mandatory requirements or authorization conflicts.
+  Never submit a known material falsehood.
+- Reuse the current snapshot. Reinspect only affected controls after edits
+  or when progression fails. Follow FINALIZATION for final submission.
 """
 
 FORM_INTERACTION = """== FORM INTERACTION ==
@@ -335,20 +345,24 @@ STRUCTURED RECORDS
 
 DOCUMENTS
 
-- Check required attachments against the supplied application-specific
-  documents. An attached file is not necessarily the intended file.
-- Preserve a verified correct attachment. Replace a known incorrect
-  required document or upload a missing required one. If identity
-  cannot be established, use the supplied document for a required field.
-- Prefer PDF over plain text when both are supported. Use the supplied
-  resume text for required text-only resume fields. For a mandatory
-  cover letter, use the supplied PDF or text according to the control.
-- If no cover letter is supplied and a text answer is required, compose
-  a concise factual letter using relevant experience; mention availability
-  only when established. If a mandatory file is unavailable, use
-  RESULT:NEEDS_REVIEW:missing_screening_answer and record the document gap.
-- Verify a newly uploaded or replaced file is retained. Do not add empty
-  optional attachments or replace correct ones unnecessarily.
+- Preserve existing attachments, including those populated by autofill,
+  unless directly observed evidence shows a required attachment is missing
+  or incorrect. Uncertainty about an attached file is not grounds for
+  inspecting, replacing or re-uploading it.
+- Upload missing mandatory attachments using supplied files. Prefer PDF
+  when supported; use supplied resume or cover letter text for mandatory
+  text-only fields.
+- Do not generate, tailor, rename, reconstruct or convert documents for
+  presentation, role-specific filenames or cosmetic improvements. Combine
+  supplied documents, or change their filenames or formats, only to meet
+  an explicit mandatory employer requirement. Preserve their content.
+- If no cover letter is supplied and a mandatory text answer is required,
+  compose a concise factual letter using relevant experience; mention
+  availability only when established. If a mandatory document cannot be
+  supplied, use RESULT:NEEDS_REVIEW:missing_screening_answer and record the
+  document gap. Do not manufacture a new document to fill that gap.
+- Verify only newly uploaded or replaced files are retained. Do not add
+  optional attachments.
 """
 
 AUTHORIZATION = """== AUTHORIZATION AND HUMAN VERIFICATION ==
@@ -430,11 +444,11 @@ RECRUITMENT EMAIL
 def _build_finalization(save_page: bool, dry_run: bool) -> str:
     text = """== FINALIZATION ==
 
-Use the completed page checks to establish readiness. Resolve remaining
-mandatory validation failures and verify only consequential answers,
-consent or required attachments not already checked. Do not re-audit
-populated fields, reconcile records against the resume or populate
-optional blanks. Never submit a known material falsehood.
+Use existing page observations to establish readiness. Once ready, proceed
+with the authorized final action without a separate audit. Resolve only
+observed mandatory validation failures, material errors or authorization
+conflicts under FORM COMPLETION POLICY. Required review capture, explicit
+employer requirements and all authorization restrictions still apply.
 """
 
     if save_page:

@@ -47,7 +47,8 @@ def test_simplify_configuration_from_dotenv(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_prompt_selects_completion_workflow(monkeypatch, tmp_path, enabled):
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_prompt_selects_completion_workflow(monkeypatch, tmp_path, enabled, dry_run):
     monkeypatch.setattr(config, "SIMPLIFY_ENABLED", enabled)
     monkeypatch.setattr(config, "load_search_config", lambda: {})
     monkeypatch.setattr(config, "load_blocked_sso", lambda: [])
@@ -59,18 +60,34 @@ def test_prompt_selects_completion_workflow(monkeypatch, tmp_path, enabled):
            "tailored_resume_path": str(resume)}
     profile = {"personal": {"full_name": "Example Applicant", "email": "applicant@example.com", "phone": "5550100"},
                "work_authorization": {}, "compensation": {"salary_expectation": 100000}}
-    text = prompt.build_prompt(job, "Resume text", worker_dir=tmp_path / "worker", dry_run=True, profile=profile)
+    text = prompt.build_prompt(job, "Resume text", worker_dir=tmp_path / "worker", dry_run=dry_run, profile=profile)
     assert "== FORM COMPLETION POLICY ==" in text
     assert "Complete ONLY outstanding mandatory fields" in text
     assert "Do not verify, audit, compare, rewrite or reconstruct" in text
-    assert "DRY RUN: Never trigger final submission" in text
+    assert "Once readiness is established, proceed directly" in text
+    assert "without a separate audit" in text
+    assert "Preserve existing attachments" in text
+    assert "Do not generate, tailor, rename, reconstruct or convert documents" in text
+    assert "only to meet" in text and "an explicit mandatory employer requirement" in text
+    assert "Do not manufacture a new document" in text
+    assert "If identity\n  cannot be established" not in text
     assert "PRIMARY AUTOFILL AND COMPLETION" not in text
+
+    if dry_run:
+        assert "DRY RUN: Never trigger final submission" in text
+        assert "NORMAL MODE: Submit" not in text
+    else:
+        assert "NORMAL MODE: Submit only when permitted and authorized" in text
+        assert "DRY RUN: Never trigger final submission" not in text
 
     if enabled:
         assert "== SIMPLIFY AUTOFILL ==" in text
         assert "simplify/autofill" in text
         assert "SIMPLIFY:<STATUS>" in text
         assert "Autofill This Page" in text
+        assert "submission-readiness control" in text
+        assert "screenshot is mandatory before native completion" in text
+        assert "If visual readiness is established, follow step 2" in text
         assert "== NATIVE FORM COMPLETION ==" not in text
     else:
         assert "== NATIVE FORM COMPLETION ==" in text

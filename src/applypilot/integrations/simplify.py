@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict, dataclass
 from typing import Literal
@@ -78,9 +79,11 @@ _OWNERSHIP = r"""button => {
 
 def _owned_buttons(page: Page, name: str) -> list[Locator]:
     buttons = []
+    # Accessible names can come from aria-label rather than rendered text.
+    pattern = re.compile(rf"^{re.escape(name)}$", re.I)
 
     for frame in page.frames:
-        matches = frame.get_by_role("button", name=name, exact=True)
+        matches = frame.get_by_role("button", name=pattern)
 
         for button in matches.all():
             if button.is_visible() and button.evaluate(_OWNERSHIP, timeout=500):
