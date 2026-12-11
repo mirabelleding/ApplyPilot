@@ -29,7 +29,7 @@ class ConfigError(ValueError):
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="allow", strict=True)
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class Query(_Model):
@@ -73,6 +73,11 @@ class Scoring(_Model):
     candidate_preferences: str = ""
 
 
+class ApplicationLocation(_Model):
+    primary: str | None = None
+    accept_patterns: list[str] = Field(default_factory=list)
+
+
 class SearchConfig(_Model):
     queries: list[Query] = Field(default_factory=list)
     locations: list[Location] = Field(default_factory=list)
@@ -94,7 +99,8 @@ class SearchConfig(_Model):
     ats_max_post_age_hours: Positive | None = None
     ats_missing_threshold: Positive = 2
     scoring: Scoring = Field(default_factory=Scoring)
-    location: dict[str, Any] = Field(default_factory=dict)
+    location: ApplicationLocation = Field(default_factory=ApplicationLocation)
+    glassdoor_location_map: dict[str, str] = Field(default_factory=dict)
     proxy: str | None = None
 
     @field_validator("sites")
@@ -121,9 +127,17 @@ class SearchConfig(_Model):
 class Personal(_Model):
     full_name: NonEmpty
     email: NonEmpty
+    preferred_name: str = ""
     phone: str = ""
+    address: str = ""
     city: str = ""
+    province_state: str = ""
     country: str = ""
+    postal_code: str = ""
+    linkedin_url: str = ""
+    github_url: str = ""
+    portfolio_url: str = ""
+    website_url: str = ""
 
 
 class Compensation(_Model):
@@ -131,6 +145,7 @@ class Compensation(_Model):
     salary_currency: str = "USD"
     salary_range_min: Nonnegative | None = None
     salary_range_max: Nonnegative | None = None
+    currency_conversion_note: str = ""
 
     @model_validator(mode="after")
     def ordered_range(self):
@@ -152,22 +167,82 @@ class WorkAuthorization(_Model):
     work_permit_type: str | None = None
 
 
+class Experience(_Model):
+    years_of_experience_total: str | int | float | None = None
+    education_level: str = ""
+    current_title: str = ""
+    target_role: str = ""
+
+
+class ResumeFacts(_Model):
+    preserved_companies: list[str] = Field(default_factory=list)
+    preserved_projects: list[str] = Field(default_factory=list)
+    preserved_school: str = ""
+    real_metrics: list[str] = Field(default_factory=list)
+
+
+class PortalCredentials(_Model):
+    email: str = ""
+    password: str = ""
+
+
+# Explicit conditions may be expressed in text; null means unspecified.
+Preference = bool | str | None
+
+
+class Consent(_Model):
+    recruitment_portal_terms: Preference = None
+    recruitment_data_processing: Preference = None
+    future_opportunities: Preference = None
+    marketing_communications: Preference = None
+    background_check: Preference = None
+    interview_recording: Preference = None
+    interview_transcription: Preference = None
+    ai_assisted_evaluation: Preference = None
+    biometric_analysis: Preference = None
+    secondary_data_usage: Preference = None
+    legal_waivers: Preference = None
+
+
+class EEOVoluntary(_Model):
+    gender: str | None = None
+    sex: str | None = None
+    pronouns: str | None = None
+    race_ethnicity: str | None = None
+    veteran_status: Preference = None
+    disability_status: Preference = None
+    gender_identity: str | None = None
+    transgender_status: Preference = None
+    sexual_orientation: str | None = None
+    race: str | None = None
+    ethnicity: str | None = None
+
+
+class Availability(_Model):
+    earliest_start_date: str | None = None
+
+
+class EmploymentPreferences(_Model):
+    employment_types: list[str] = Field(default_factory=lambda: ["permanent"])
+    work_schedules: list[str] = Field(default_factory=lambda: ["full_time"])
+
+
 class ProfileConfig(_Model):
     # Older profiles may omit sections not used by their pipeline stages.
     personal: Personal | None = None
     work_authorization: WorkAuthorization | None = None
     compensation: Compensation | None = None
-    experience: dict[str, Any] = Field(default_factory=dict)
+    experience: Experience = Field(default_factory=Experience)
     skills_boundary: dict[str, list[str]] = Field(default_factory=dict)
-    resume_facts: dict[str, Any] = Field(default_factory=dict)
+    resume_facts: ResumeFacts = Field(default_factory=ResumeFacts)
     screening_answers: dict[str, Any] = Field(default_factory=dict)
     education_field_aliases: dict[str, list[str]] = Field(default_factory=dict)
     application_instructions: list[str] = Field(default_factory=list)
-    portal_credentials: dict[str, Any] = Field(default_factory=dict)
-    consent: dict[str, Any] = Field(default_factory=dict)
-    eeo_voluntary: dict[str, Any] = Field(default_factory=dict)
-    availability: dict[str, Any] = Field(default_factory=dict)
-    employment_preferences: dict[str, Any] = Field(default_factory=dict)
+    portal_credentials: PortalCredentials = Field(default_factory=PortalCredentials)
+    consent: Consent = Field(default_factory=Consent)
+    eeo_voluntary: EEOVoluntary = Field(default_factory=EEOVoluntary)
+    availability: Availability = Field(default_factory=Availability)
+    employment_preferences: EmploymentPreferences = Field(default_factory=EmploymentPreferences)
 
 
 class Employer(_Model):
@@ -200,11 +275,12 @@ class ExecutionSettings(_Model):
     poll_interval: Positive = 60
     apply_timeout: Positive = 600
     max_tool_calls: Positive = 120
-    viewport: Annotated[str, Field(pattern=r"^[1-9]\d*x[1-9]\d*$")] = "1280x900"
+    window_size: Annotated[str, Field(pattern=r"^[1-9][0-9]*,[1-9][0-9]*$")] = "1024,768"
+    viewport: Annotated[str, Field(pattern=r"^[1-9][0-9]*x[1-9][0-9]*$")] = "1280x900"
 
 
 def validate_config(data: Any, model: type[BaseModel], label: str) -> dict:
-    """Validate only; retain unknown keys, optional fields and original types."""
+    """Validate only; preserve supplied values without inserting defaults."""
     try:
         model.model_validate(data)
     except ValidationError as exc:

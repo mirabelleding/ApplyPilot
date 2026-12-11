@@ -207,8 +207,17 @@ Do not require explicit confirmation of every supported implication.
   Distinguish active, expired and previously held credentials.
 - Use the legal or preferred name as requested by the field. Do not
   invent availability, willingness to relocate or personal preferences.
-- For required EEO questions, use explicit preferences or an available
-  non-disclosure option. Never infer demographic characteristics.
+- Respect explicitly configured demographic disclosure preferences.
+  Map equivalent employer-specific categories to the applicant's
+  stated responses.
+- Distinguish gender, sex, gender identity, transgender status,
+  sexual orientation, race and ethnicity. Do not infer one
+  characteristic from another.
+- Correct directly observed demographic selections that contradict
+  explicit preferences. Use non-disclosure options only when the
+  corresponding information is unspecified or disclosure is declined.
+- Do not initiate a separate demographic audit or populate otherwise
+  unanswered optional fields.
 
 ANSWER FORMAT
 

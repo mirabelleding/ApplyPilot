@@ -83,7 +83,10 @@ JOIN runs AS r USING (run_id);
 
 CREATE VIEW IF NOT EXISTS run_usage AS
 SELECT
-    r.run_id, r.started_at, r.finished_at, r.agent, r.model,
+    r.run_id,
+    datetime(r.started_at, 'localtime') AS started_at,
+    datetime(r.finished_at, 'localtime') AS finished_at,
+    r.agent, r.model,
     r.reasoning_effort, r.git_version, r.workers, r.dry_run, r.simplify_enabled,
     COUNT(a.attempt_id) AS attempts,
     COUNT(CASE WHEN a.status = 'applied' THEN 1 END) AS applied,
@@ -127,6 +130,17 @@ def initialize() -> None:
     with closing(_connect()) as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(_SCHEMA)
+
+        # Existing databases retain old CREATE VIEW IF NOT EXISTS definitions.
+        # Replace only the outdated view, atomically; raw UTC records are untouched.
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            view_sql = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'run_usage'"
+            ).fetchone()[0]
+            if "datetime(r.started_at, 'localtime')" not in view_sql:
+                conn.execute("DROP VIEW run_usage")
+                conn.execute(_SCHEMA[_SCHEMA.index("CREATE VIEW IF NOT EXISTS run_usage AS"):])
 
 
 def _write(

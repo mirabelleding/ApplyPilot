@@ -42,6 +42,7 @@ dev = ["pytest>=7.0", "ruff>=0.1"]
 
 [project.scripts]
 applypilot = "applypilot.cli:app"
+pilot = "applypilot.cli:app"
 
 [project.urls]
 Homepage = "https://github.com/Pickle-Pixel/ApplyPilot"

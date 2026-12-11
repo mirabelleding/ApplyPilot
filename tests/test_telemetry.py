@@ -84,6 +84,23 @@ def test_run_and_attempt_lifecycle(run):
     assert summary["finished_at"] is not None
 
 
+def test_run_usage_localtime_and_existing_view_migration(run):
+    started = "2026-12-11T03:32:33.883868+00:00"
+    with closing(sqlite3.connect(run)) as conn, conn:
+        conn.execute("UPDATE runs SET started_at = ?, finished_at = NULL", (started,))
+        conn.execute("DROP VIEW run_usage")
+        conn.execute("CREATE VIEW run_usage AS SELECT * FROM runs")
+
+    telemetry.initialize()
+    telemetry.initialize()  # The migration is idempotent.
+    raw = rows(run, "SELECT started_at FROM runs")[0]["started_at"]
+    summary = rows(run, "SELECT started_at, finished_at, attempts FROM run_usage")[0]
+    expected = rows(run, "SELECT datetime(?, 'localtime') AS value", (started,))[0]["value"]
+    assert raw == started
+    assert summary == {"started_at": expected, "finished_at": None, "attempts": 0}
+    assert len(summary["started_at"]) == 19
+
+
 @pytest.mark.parametrize("normal_exit", [True, False])
 def test_missing_usage_is_not_zero(run, normal_exit):
     attempt_id = telemetry.start_attempt(RUN_ID, 0, JOB)

@@ -193,7 +193,7 @@ def load_search_config() -> dict:
     path = (
         SEARCH_CONFIG_PATH
         if SEARCH_CONFIG_PATH.exists()
-        else CONFIG_DIR / "searches.example.yaml"
+        else CONFIG_DIR / "searches.default.yaml"
     )
 
     if not path.exists():
