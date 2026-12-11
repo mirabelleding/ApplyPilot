@@ -260,13 +260,32 @@ def load_base_urls() -> dict[str, str | None]:
 # ---------------------------------------------------------------------------
 # Default values — referenced across modules instead of magic numbers
 # ---------------------------------------------------------------------------
+def _size_setting(name: str, default: str, separator: str) -> str:
+    value = os.getenv(name, default).strip()
+
+    if not re.fullmatch(
+        rf"[1-9][0-9]*{re.escape(separator)}[1-9][0-9]*",
+        value,
+    ):
+        raise ValueError(
+            f"{name} must be specified as width{separator}height "
+            "using positive integers"
+        )
+
+    return value
+
 
 DEFAULTS = {
     "min_score": 7,
     "max_apply_attempts": 3,
     "max_tailor_attempts": 5,
     "poll_interval": 60,
-    "viewport": "1280x900",
+    "window_size": _size_setting(
+        "APPLYPILOT_WINDOW_SIZE", "1024,768", ",",
+    ),
+    "viewport": _size_setting(
+        "APPLYPILOT_VIEWPORT_SIZE", "1280x900", "x",
+    ),
     "apply_timeout": 600,
     "max_tool_calls": 120,
 }
