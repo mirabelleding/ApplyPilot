@@ -2,15 +2,26 @@ import sqlite3
 
 import pytest
 
+from applypilot_lab.runtime import config
+
 from applypilot_lab.vacancies.canonical import init_canonical_schema, is_current_work_item, refresh_canonical_jobs, resolve_target, url_key
 
 DIRECT = "https://job-boards.greenhouse.io/acme/jobs/123"
 ALIAS = "https://www.linkedin.com/jobs/view/123456789"
 
 
+@pytest.fixture(autouse=True)
+def search_config(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "load_search_config",
+        lambda: {"exclude_employers": ["Excluded Employer"]},
+    )
+
+
 def db():
     conn=sqlite3.connect(":memory:")
-    conn.execute("""CREATE TABLE jobs (url TEXT PRIMARY KEY, application_url TEXT, title TEXT, site TEXT,
+    conn.execute("""CREATE TABLE jobs (url TEXT PRIMARY KEY, application_url TEXT, title TEXT, site TEXT, employer TEXT,
         ats_provider TEXT, last_checked_at TEXT, is_active INTEGER DEFAULT 1,
         applied_at TEXT, apply_status TEXT, apply_attempts INTEGER, apply_error TEXT, full_description TEXT,
         fit_score INTEGER, tailored_resume_path TEXT, cover_letter_path TEXT, discovered_at TEXT)""")

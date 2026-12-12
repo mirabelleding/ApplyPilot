@@ -88,6 +88,17 @@ defaults:
 # Optional JobSpy search filters
 # tiers: [1, 2, 3]
 
+# Conservative request budgets; exhausted 429s defer the affected provider.
+discovery:
+  workers: 1                       # Discovery concurrency cap; -w still controls enrichment
+  requests_per_second: 1.0          # Workday globally; public ATS and browser targets per host
+  jobspy_interval_seconds: 5.0      # Minimum interval between searches on one board
+  jobspy_max_results_per_site: 50   # Cap defaults.results_per_site per board/query
+  max_retries: 2                    # Known transient exceptions in the outer scheduler
+  cooldown_seconds: 60             # When Retry-After is absent
+  max_retry_wait_seconds: 120       # Longer server delays defer instead of retrying early
+  workday_detail_cache_hours: 24    # 0 disables detail-cache reads
+
 # Workday discovery
 workday_max_tier: 2
 workday_location_filter: true

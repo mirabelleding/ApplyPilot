@@ -12,6 +12,8 @@ class DiscoveryResult:
     status: str = "ok"
     elapsed: float = 0.0
     detail: str = ""
+    failed: int = 0
+    partial: int = 0
 
     @classmethod
     def from_provider(cls, source, result, elapsed=0.0):
@@ -52,7 +54,12 @@ class DiscoveryResult:
         else:
             status = "ok"
 
-        return cls(source, new, existing, errors, attempted, status, elapsed)
+        if status == "failed" and not failed:
+            failed = attempted
+        detail = (f"{result['deferred_queries']} query rounds deferred"
+                  if result.get("deferred_queries") else "")
+        return cls(source, new, existing, errors, attempted, status, elapsed, detail,
+                   failed, max(0, errors - failed))
 
     def as_dict(self):
         return asdict(self)
@@ -78,6 +85,6 @@ def summarize(results):
         "sources": [r.as_dict() for r in results],
         **{
             key: sum(getattr(r, key) for r in results)
-            for key in ("new", "existing", "errors", "attempted")
+            for key in ("new", "existing", "errors", "attempted", "failed", "partial")
         },
     }

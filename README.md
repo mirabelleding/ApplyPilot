@@ -10,12 +10,13 @@ An extended fork of [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)
 exploring adaptive automation, with an emphasis on thoughtful engineering,
 execution quality, and user experience.
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
-[![Upstream PyPI](https://img.shields.io/pypi/v/applypilot?label=upstream%20PyPI)](https://pypi.org/project/applypilot/)
-[![Upstream Repository](https://img.shields.io/badge/upstream-ApplyPilot-lightgrey?logo=github)](https://github.com/Pickle-Pixel/ApplyPilot)
-
-[![Tests](https://github.com/mirabelleding/ApplyPilot-Laboratoire/actions/workflows/tests.yml/badge.svg?branch=mi77-lab)](https://github.com/mirabelleding/ApplyPilot-Laboratoire/actions/workflows/tests.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue?style=flat-square)](https://www.python.org/downloads/)
+&nbsp;
+[![License](https://img.shields.io/badge/License-AGPL--3.0-green?style=flat-square)](LICENSE)
+&nbsp;
+[![Upstream Repository](https://img.shields.io/badge/Upstream-ApplyPilot-lightgrey?style=flat-square&logo=github)](https://github.com/Pickle-Pixel/ApplyPilot)
+</br>
+[![Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/ApplyPilot-Laboratoire/tests.yml?branch=mi77-lab&style=flat-square&label=Tests)](https://github.com/mirabelleding/ApplyPilot-Laboratoire/actions/workflows/tests.yml)
 
 ## About This Fork ☕️
 
@@ -345,30 +346,62 @@ applypilot doctor --check-boards    # Check public ATS employer boards
 
 ### Pipeline
 
+#### Stage Selection
+
 ```bash
-applypilot run                                # Execute all preparation stages
-applypilot run discover enrich score          # Execute selected stages
-applypilot run discover --source greenhouse   # Select a discovery provider
-applypilot run --workers 4                    # Set discovery/enrichment concurrency
-applypilot run --stream                       # Execute stages concurrently
-applypilot run --min-score 8                  # Set the tailoring/cover score threshold
-applypilot run --dry-run                      # Preview stages without execution
-applypilot run --validation lenient           # Skip LLM validation and ignore banned words
-applypilot run --validation normal            # Use standard document validation
-applypilot run --validation strict            # Enforce strict document validation
+applypilot run                         # Execute all preparation stages
+applypilot run discover enrich score   # Execute selected stages
+applypilot run --dry-run               # Preview stages without execution
 ```
 
 Available stages: `discover`, `enrich`, `score`, `tailor`, `cover`, `pdf`.
 
-Available discovery sources: `jobspy`, `workday`, `greenhouse`, `lever`, `ashby`, `smartextract`.
-
-Repeat `--source` to select multiple providers:
+#### Discovery Providers
 
 ```bash
-applypilot run discover --source greenhouse --source lever --source ashby --workers 4
+# Select a single discovery provider
+applypilot run discover --source greenhouse
+
+# Select multiple discovery providers
+applypilot run discover --source greenhouse --source lever --source ashby
 ```
 
-Without `--source`, the default discovery sequence is used. Disabled ATS providers remain skipped. The discovery summary reports new and existing records, errors, attempts, elapsed time, and status (`ok`, `partial`, `failed`, or `skipped`). A partial result indicates that some discovery operations failed while others succeeded.
+Available discovery sources: `jobspy`, `workday`, `greenhouse`,
+`lever`, `ashby`, `smartextract`.
+
+Without `--source`, the default discovery sequence is used.
+Disabled ATS providers remain skipped.
+
+The discovery summary reports new and existing records, errors,
+attempts, elapsed time, and execution status (`ok`, `partial`,
+`failed`, or `skipped`). A partial result indicates that some
+discovery operations failed while others succeeded.
+
+#### Execution and Concurrency
+
+```bash
+applypilot run --workers 4   # Shared worker count, subject to discovery cap
+applypilot run --stream      # Execute stages concurrently
+
+# Configure discovery and enrichment concurrency independently
+applypilot run discover enrich score \
+    --discovery-workers 2 \
+    --enrichment-workers 4
+```
+
+#### Document Preparation
+
+```bash
+applypilot run --min-score 8         # Minimum score for tailoring and cover letters
+applypilot run --validation strict   # Document validation mode
+```
+
+Supported validation modes:
+
+- `lenient`: Skip LLM validation and ignore banned words.
+- `normal`: Standard document validation (default).
+- `strict`: Enforce strict document validation.
+
 
 ### Application Execution
 
@@ -846,3 +879,31 @@ acknowledged.
 This fork is distributed under the
 [GNU Affero General Public License v3.0](LICENSE),
 retaining the licensing terms of the upstream project.
+
+### Discovery request budgets
+
+The optional `discovery` section of `settings/searches.yaml` controls discovery
+concurrency, request pacing, retry limits, JobSpy result limits and Workday detail
+cache lifetime. See the packaged `searches.default.yaml` for defaults.
+
+`pilot run discover enrich score -w 4` uses at most the configured discovery
+worker count (default 1) and four enrichment workers. Explicit
+`--discovery-workers` and `--enrichment-workers` override those stage counts,
+without disabling the direct HTTP request budgets.
+
+Direct Workday and public ATS requests honour Retry-After (including HTTP dates),
+use bounded backoff, and defer further provider requests when the rate limit
+cannot be safely retried. Partial results remain stored. JobSpy is invoked
+separately per board; logged errors are treated as incomplete searches and a
+logged 429 defers that board for the remainder of the run. JobSpy controls its
+internal HTTP calls, so the outer scheduler cannot enforce per-request limits
+or read swallowed response headers. SmartExtract paces top-level navigation
+and filters non-JSON resources before the LLM judge; it does not control all
+subresource requests. Browser navigation 429s defer the affected host.
+Enrichment shares known provider cooldowns; deferred jobs remain pending
+and are not retried in streaming mode during the same pipeline run.
+
+Cooldowns are process-local; do not immediately restart a rate-limited crawl.
+Workday caches successful details for 24 hours by default, invalidating on
+listing title/location changes. Cache entries are stored in the existing jobs
+database. A zero cache lifetime disables cache reads and writes.

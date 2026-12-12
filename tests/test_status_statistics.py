@@ -4,11 +4,18 @@ import sqlite3
 
 import pytest
 
+from applypilot_lab.runtime import config
+
 from applypilot_lab.vacancies import canonical, storage as database
 
 
 @pytest.fixture
 def status_db(monkeypatch):
+    monkeypatch.setattr(
+        config,
+        "load_search_config",
+        lambda: {"exclude_employers": ["Excluded Employer"]},
+    )
     # Isolate reporting from canonical identity construction. The view mirrors
     # the production queue: one representative per active canonical vacancy.
     monkeypatch.setattr(canonical, "refresh_canonical_jobs", lambda conn: None)
@@ -16,17 +23,20 @@ def status_db(monkeypatch):
     conn = sqlite3.connect(":memory:")
     conn.executescript("""
         CREATE TABLE jobs (
-            url TEXT PRIMARY KEY, site TEXT, detail_scraped_at TEXT,
+            url TEXT PRIMARY KEY, site TEXT, employer TEXT, detail_scraped_at TEXT,
             full_description TEXT, detail_error TEXT, fit_score INTEGER,
             applied_at TEXT, tailored_resume_path TEXT, tailor_attempts INTEGER,
             cover_letter_path TEXT, cover_attempts INTEGER,
             apply_status TEXT, apply_attempts INTEGER
         );
         CREATE TABLE canonical_vacancies (
-            representative_url TEXT, is_active INTEGER, alias_count INTEGER
+            canonical_id TEXT PRIMARY KEY, representative_url TEXT, is_active INTEGER, alias_count INTEGER
+        );
+        CREATE TABLE job_aliases (
+            url TEXT PRIMARY KEY, canonical_id TEXT NOT NULL
         );
         CREATE VIEW jobs_work_queue AS
-            SELECT j.* FROM jobs j JOIN canonical_vacancies c
+            SELECT j.*, c.canonical_id FROM jobs j JOIN canonical_vacancies c
             ON j.url = c.representative_url WHERE c.is_active = 1;
     """)
     rows = [
@@ -51,9 +61,14 @@ def status_db(monkeypatch):
         VALUES (?, ?, ?, ?, ?, ?, 'description')
     """, rows)
     conn.executemany(
-        "INSERT INTO canonical_vacancies VALUES (?, ?, ?)",
-        [(row[0], int(row[0] != "inactive"), 2 if row[0] == "ready9" else 1)
+        "INSERT INTO canonical_vacancies VALUES (?, ?, ?, ?)",
+        [(row[0], row[0], int(row[0] != "inactive"), 2 if row[0] == "ready9" else 1)
          for row in rows if row[0] != "alias"],
+    )
+    conn.executemany(
+        "INSERT INTO job_aliases VALUES (?, ?)",
+        [(row[0], "ready9" if row[0] == "alias" else row[0])
+         for row in rows],
     )
     yield conn
     conn.close()
@@ -113,3 +128,15 @@ def test_reset_reflected_immediately(status_db):
     assert "human_required" not in stats["application_counts"]
     assert stats["human_required"] == 0
     assert stats["ready_to_apply"] == 4
+
+
+def test_employer_exclusion_through_alias(status_db):
+    status_db.execute(
+        "UPDATE jobs SET employer = ? WHERE url = ?",
+        ("Excluded Employer", "alias"),
+    )
+    stats = database.get_stats(status_db)
+
+    assert stats["excluded_by_employer"] == 1
+    assert stats["ready_to_apply"] == 2
+    assert stats["total"] == 14

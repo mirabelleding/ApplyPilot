@@ -78,7 +78,19 @@ class ApplicationLocation(_Model):
     accept_patterns: list[str] = Field(default_factory=list)
 
 
+class DiscoverySettings(_Model):
+    workers: Positive = 1
+    requests_per_second: Annotated[float, Field(gt=0, le=10)] = 1.0
+    jobspy_interval_seconds: Annotated[float, Field(ge=1)] = 5.0
+    jobspy_max_results_per_site: Positive = 50
+    max_retries: Annotated[int, Field(ge=0, le=5)] = 2
+    cooldown_seconds: Positive = 60
+    max_retry_wait_seconds: Positive = 120
+    workday_detail_cache_hours: Nonnegative = 24
+
+
 class SearchConfig(_Model):
+    discovery: DiscoverySettings = Field(default_factory=DiscoverySettings)
     queries: list[Query] = Field(default_factory=list)
     locations: list[Location] = Field(default_factory=list)
     sites: list[str] = Field(default_factory=lambda: ["indeed", "linkedin"])

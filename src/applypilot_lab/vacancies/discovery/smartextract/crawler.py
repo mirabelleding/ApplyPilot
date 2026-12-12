@@ -123,6 +123,17 @@ def _store_jobs_filtered(
 
 
 def _run_one_site(name: str, url: str) -> dict:
+    from applypilot_lab.runtime.infrastructure.rate_limit import RateLimited
+    try:
+        return _extract_site(name, url)
+    except RateLimited as exc:
+        return {"name": name, "status": "RATE_LIMITED", "error": str(exc)}
+    except Exception as exc:
+        log.warning("%s: extraction failed (%s)", name, type(exc).__name__)
+        return {"name": name, "status": "ERROR", "error": type(exc).__name__}
+
+
+def _extract_site(name: str, url: str) -> dict:
     """Run full smart extraction pipeline on one site URL."""
     log.info("=" * 60)
     log.info("%s: %s", name, url)
@@ -147,7 +158,7 @@ def _run_one_site(name: str, url: str) -> dict:
         else False
     )
 
-    if len(cleaned_check) < 5000 and full_html and not _is_captcha:
+    if len(cleaned_check) < 5000 and full_html and not _is_captcha and not intel.get("rate_limited"):
         log.info(
             "Cleaned HTML only %s chars -- retrying headful...",
             f"{len(cleaned_check):,}",
@@ -244,6 +255,9 @@ def _run_one_site(name: str, url: str) -> dict:
         if total == 0
         else "PARTIAL"
     )
+
+    if intel.get("rate_limited") and status == "PASS":
+        status = "PARTIAL"
 
     urls = sum(1 for j in jobs if j.get("url"))
     salaries = sum(1 for j in jobs if j.get("salary"))

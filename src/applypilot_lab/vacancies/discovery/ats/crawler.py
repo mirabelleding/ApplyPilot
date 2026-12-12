@@ -11,6 +11,7 @@ from typing import Callable
 from urllib.parse import quote, urlsplit
 
 import httpx
+from applypilot_lab.runtime.infrastructure.rate_limit import budget_for
 import yaml
 from bs4 import BeautifulSoup
 
@@ -95,37 +96,12 @@ def load_employers(provider: str) -> dict:
 
 
 def fetch_json(url: str, params: dict | None = None):
-    """Fetch one public listing endpoint, with bounded transient retries."""
-
-    for attempt in range(3):
-        try:
-            response = httpx.get(
-                url,
-                params=params,
-                timeout=20,
-                follow_redirects=True,
-            )
-            response.raise_for_status()
-
-            return response.json()
-        except httpx.HTTPStatusError as exc:
-            if (
-                exc.response.status_code not in (429, 500, 502, 503, 504)
-                or attempt == 2
-            ):
-                raise
-            try:
-                delay = float(exc.response.headers.get(
-                    "Retry-After",
-                    2 ** attempt,
-                ))
-            except ValueError:
-                delay = 2 ** attempt
-        except httpx.TransportError:
-            if attempt == 2:
-                raise
-            delay = 2 ** attempt
-        time.sleep(max(0, min(delay, 60)))
+    """Fetch one public board using a shared per-host HTTP budget."""
+    def fetch():
+        response = httpx.get(url, params=params, timeout=20, follow_redirects=True)
+        response.raise_for_status()
+        return response.json()
+    return budget_for(f"ats:{urlsplit(url).hostname}").call(fetch)
 
 
 def title_matches(title: str, queries: list[str]) -> bool:

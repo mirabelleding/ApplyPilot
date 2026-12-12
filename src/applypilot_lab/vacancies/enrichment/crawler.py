@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.parse import urljoin
 from playwright.sync_api import sync_playwright
+from applypilot_lab.runtime.infrastructure.rate_limit import browser_budget, RateLimited
 from applypilot_lab.vacancies.exclusions import remember_employer, structured_employer
 from applypilot_lab.vacancies.storage.schema import init_db
 from applypilot_lab.vacancies.urls import normalize_linkedin_url
@@ -60,18 +61,26 @@ def scrape_detail_page(page, url: str) -> dict:
     t0 = time.time()
 
     try:
-        resp = page.goto(url, timeout=45000)
+        budget = browser_budget(url)
+        with budget.slot():
+            resp = page.goto(url, timeout=45000)
+            if resp and resp.status == 429:
+                budget.defer()
+                raise RateLimited("HTTP 429")
 
-        if resp and resp.status in PERMANENT_FAILURES:
-            result["error"] = f"HTTP {resp.status}"
-            result["elapsed"] = time.time() - t0
+            if resp and resp.status in PERMANENT_FAILURES:
+                result["error"] = f"HTTP {resp.status}"
+                result["elapsed"] = time.time() - t0
 
-            return result
-        page.wait_for_load_state("domcontentloaded", timeout=15000)
-        try:
-            page.wait_for_load_state("networkidle", timeout=10000)
-        except Exception:
-            pass
+                return result
+            page.wait_for_load_state("domcontentloaded", timeout=15000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=10000)
+            except Exception:
+                pass
+    except RateLimited as exc:
+        result.update(status="deferred", error=str(exc), elapsed=time.time() - t0)
+        return result
     except Exception as e:
         err_str = str(e)
 
@@ -156,6 +165,8 @@ def scrape_site_batch(
         "ok": 0,
         "partial": 0,
         "error": 0,
+        "deferred": 0,
+        "attempted_urls": [],
         "tiers": {1: 0, 2: 0, 3: 0},
     }
 
@@ -199,6 +210,7 @@ def scrape_site_batch(
                     )
 
                 stats["processed"] += 1
+                stats["attempted_urls"].append(url)
 
                 tier = result.get("tier_used")
                 status = result["status"]
@@ -227,6 +239,10 @@ def scrape_site_batch(
                         ),
                     )
 
+                elif status == "deferred":
+                    stats["deferred"] += 1
+                    conn.execute("UPDATE jobs SET detail_error=? WHERE url=?",
+                                 (result.get("error", "rate limited"), url))
                 else:
                     stats["error"] += 1
                     conn.execute(
@@ -236,7 +252,7 @@ def scrape_site_batch(
 
                 conn.commit()
 
-                if i < len(jobs) - 1:
+                if i < len(jobs) - 1 and status != "deferred":
                     time.sleep(delay)
 
             browser.close()
@@ -247,11 +263,22 @@ def scrape_site_batch(
     return stats
 
 
+def pending_detail_jobs(conn, attempted=None):
+    from applypilot_lab.vacancies.exclusions import prepare_work_queue
+    prepare_work_queue(conn)
+    skip_filter = " AND ".join(f"site != '{site}'" for site in SKIP_DETAIL_SITES)
+    rows = conn.execute(
+        f"SELECT url, title, site FROM eligible_jobs_work_queue WHERE detail_scraped_at IS NULL AND {skip_filter} ORDER BY site"
+    ).fetchall()
+    return [row for row in rows if attempted is None or row[0] not in attempted]
+
+
 def _run_detail_scraper(
     conn: sqlite3.Connection,
     sites: list[str] | None = None,
     max_per_site: int | None = None,
     workers: int = 1,
+    attempted: set[str] | None = None,
 ) -> dict:
     """Groups pending jobs by site and processes each batch.
 
@@ -261,18 +288,12 @@ def _run_detail_scraper(
 
     Returns aggregate stats dict.
     """
-    from applypilot_lab.vacancies.exclusions import prepare_work_queue
-    prepare_work_queue(conn)
-    skip_filter = " AND ".join(f"site != '{s}'" for s in SKIP_DETAIL_SITES)
-    where = f"WHERE detail_scraped_at IS NULL AND {skip_filter}"
-    rows = conn.execute(
-        f"SELECT url, title, site FROM eligible_jobs_work_queue {where} ORDER BY site"
-    ).fetchall()
+    rows = pending_detail_jobs(conn, attempted)
 
     if not rows:
         log.info("No pending jobs to scrape.")
 
-        return {"processed": 0, "ok": 0, "partial": 0, "error": 0}
+        return {"processed": 0, "ok": 0, "partial": 0, "error": 0, "deferred": 0}
 
     site_jobs: dict[str, list[tuple]] = {}
 
@@ -305,12 +326,17 @@ def _run_detail_scraper(
         "ok": 0,
         "partial": 0,
         "error": 0,
+        "deferred": 0,
+        "attempted_urls": [],
         "tiers": {1: 0, 2: 0, 3: 0},
     }
 
     def _merge_stats(stats: dict) -> None:
-        for k in ("processed", "ok", "partial", "error"):
+        for k in ("processed", "ok", "partial", "error", "deferred"):
             total_stats[k] += stats[k]
+        total_stats["attempted_urls"].extend(stats["attempted_urls"])
+        if attempted is not None:
+            attempted.update(stats["attempted_urls"])
 
         for t, count in stats["tiers"].items():
             total_stats["tiers"][t] = total_stats["tiers"].get(t, 0) + count
@@ -403,19 +429,9 @@ def stream_detail(
     t0 = time.time()
 
     try:
-        from applypilot_lab.vacancies.exclusions import prepare_work_queue
-
+        attempted = set()
         while True:
-            prepare_work_queue(conn)
-            skip_filter = " AND ".join(
-                f"site != '{s}'"
-                for s in SKIP_DETAIL_SITES
-            )
-            rows = conn.execute(
-                "SELECT url, title, site FROM eligible_jobs_work_queue "
-                f"WHERE detail_scraped_at IS NULL AND {skip_filter} "
-                "ORDER BY site LIMIT 200"
-            ).fetchall()
+            rows = pending_detail_jobs(conn, attempted)[:200]
 
             if rows:
                 site_jobs: dict[str, list[tuple]] = {}
@@ -435,6 +451,7 @@ def stream_detail(
 
                     try:
                         stats = scrape_site_batch(conn, site, jobs, delay=delay)
+                        attempted.update(stats["attempted_urls"])
                         total_ok += stats["ok"] + stats["partial"]
                         total_err += stats["error"]
                         log.info("%s: %d ok, %d partial, %d error",
@@ -461,7 +478,7 @@ def stream_detail(
         my_done.set()
 
 
-def run_enrichment(limit: int = 100, workers: int = 1) -> dict:
+def run_enrichment(limit: int = 100, workers: int = 1, attempted: set[str] | None = None) -> dict:
     """Main entry point for detail page enrichment.
 
     Fetches pending jobs from the database (those without full_description),
@@ -497,6 +514,8 @@ def run_enrichment(limit: int = 100, workers: int = 1) -> dict:
             log.info("WTTJ: %d URLs updated", updated)
 
     # Run the detail scraper
-    stats = _run_detail_scraper(conn, max_per_site=limit, workers=workers)
+    stats = _run_detail_scraper(conn, max_per_site=limit, workers=workers, attempted=attempted)
+    if stats.get("deferred"):
+        log.warning("Enrichment: %d deferred jobs remain pending for a later run", stats["deferred"])
 
     return stats

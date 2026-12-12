@@ -84,6 +84,7 @@ def _run_discover(workers: int = 1, sources: list[str] | None = None) -> dict:
             results.append(DiscoveryResult(
                 source,
                 errors=1,
+                failed=1,
                 attempted=1,
                 status="failed",
                 elapsed=time.monotonic() - t0,
@@ -93,13 +94,13 @@ def _run_discover(workers: int = 1, sources: list[str] | None = None) -> dict:
     return summarize(results)
 
 
-def _run_enrich(workers: int = 1) -> dict:
+def _run_enrich(workers: int = 1, attempted: set[str] | None = None) -> dict:
     """Stage: Detail enrichment — scrape full descriptions and apply URLs."""
     try:
         from applypilot_lab.vacancies.enrichment.crawler import run_enrichment
-        run_enrichment(workers=workers)
-
-        return {"status": "ok"}
+        result = run_enrichment(workers=workers, attempted=attempted)
+        errors = result.get("error", 0) + result.get("deferred", 0)
+        return {"status": "partial" if errors else "ok", "errors": errors, **result}
     except Exception as e:
         log.error("Enrichment failed: %s", e)
 

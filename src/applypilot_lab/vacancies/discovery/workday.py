@@ -19,6 +19,9 @@ from html.parser import HTMLParser
 
 import yaml
 
+from applypilot_lab.runtime.infrastructure.rate_limit import budget_for, RateLimited
+from applypilot_lab.vacancies.discovery import workday_cache
+
 from applypilot_lab.vacancies.exclusions import EmployerExclusions, employer_name, remember_employer
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.config import CONFIG_DIR
@@ -174,12 +177,9 @@ def setup_proxy(proxy_str: str | None) -> None:
 
 
 def _urlopen(req, timeout=30):
-    """Open a URL using the configured opener (with or without proxy)."""
-
-    if _opener:
-        return _opener.open(req, timeout=timeout)
-
-    return urllib.request.urlopen(req, timeout=timeout)
+    """Pace Workday across all employer tenants, respecting server cooldowns."""
+    opener = _opener.open if _opener else urllib.request.urlopen
+    return budget_for("workday").call(lambda: opener(req, timeout=timeout))
 
 
 # -- Workday API -------------------------------------------------------------
@@ -236,6 +236,7 @@ def search_employer(
     max_results: int = 0,
     accept_locs: list[str] | None = None,
     reject_locs: list[str] | None = None,
+    outcome: dict | None = None,
 ) -> list[dict]:
     """Search an employer, paginate through all results, optionally filter by location."""
     log.info("%s: searching \"%s\"...", employer["name"], search_text)
@@ -245,6 +246,9 @@ def search_employer(
     page_size = 20
     max_pages = 25  # Cap at 500 results
     total = None
+    if outcome is None:
+        outcome = {}
+    outcome.update(pages=0, error=None)
     exclude_titles = config.load_search_config().get("exclude_titles", [])
 
     while True:
@@ -259,8 +263,10 @@ def search_employer(
                 "%s: API error at offset %d: %s",
                 employer["name"], offset, e,
             )
+            outcome["error"] = str(e)
             break
 
+        outcome["pages"] += 1
         if total is None:
             total = data.get("total", 0)
             log.info("%s: %d total results", employer["name"], total)
@@ -310,19 +316,30 @@ def search_employer(
             all_jobs = all_jobs[:max_results]
             break
 
-    log.info("%s: %d jobs found%s", employer["name"], len(all_jobs),
-             " (filtered)" if location_filter else "")
+    if outcome.get("error"):
+        log.warning("%s: %s search (%d successful pages, %d jobs retained)",
+                    employer["name"], "partial" if outcome["pages"] else "failed",
+                    outcome["pages"], len(all_jobs))
+    else:
+        log.info("%s: %d jobs found%s", employer["name"], len(all_jobs),
+                 " (filtered)" if location_filter else "")
 
     return all_jobs
 
 
 # -- Fetch details -----------------------------------------------------------
 
-def _fetch_one_detail(employer: dict, job: dict) -> dict:
+def _fetch_one_detail(employer: dict, job: dict, conn=None, cache_hours=24) -> dict:
     """Fetch detail for a single job."""
     try:
-        detail = workday_detail(employer, job["external_path"])
-        info = detail.get("jobPostingInfo", {})
+        detail = workday_cache.load(conn, employer, job, cache_hours) if conn is not None else None
+        if detail is None:
+            detail = workday_detail(employer, job["external_path"])
+            if not isinstance(detail.get("jobPostingInfo"), dict) or not detail["jobPostingInfo"].get("jobDescription"):
+                raise ValueError("missing Workday job detail")
+            if conn is not None and cache_hours:
+                workday_cache.save(conn, employer, job, detail)
+        info = detail["jobPostingInfo"]
 
         raw_desc = info.get("jobDescription", "")
         job["full_description"] = strip_html(raw_desc)
@@ -339,7 +356,7 @@ def _fetch_one_detail(employer: dict, job: dict) -> dict:
     return job
 
 
-def fetch_details(employer: dict, jobs: list[dict]) -> list[dict]:
+def fetch_details(employer: dict, jobs: list[dict], conn=None, cache_hours=24) -> list[dict]:
     """Fetch full description + apply URL for each job sequentially."""
     log.info("%s: fetching details for %d jobs...", employer["name"], len(jobs))
 
@@ -348,7 +365,7 @@ def fetch_details(employer: dict, jobs: list[dict]) -> list[dict]:
     t0 = time.time()
 
     for job in jobs:
-        _fetch_one_detail(employer, job)
+        _fetch_one_detail(employer, job, conn, cache_hours)
         completed += 1
 
         if "detail_error" in job:
@@ -421,6 +438,12 @@ def store_results(
             new += 1
         except sqlite3.IntegrityError:
             existing += 1
+            if full_description:
+                conn.execute("""UPDATE jobs SET full_description=COALESCE(full_description, ?),
+                    description=COALESCE(description, ?), application_url=COALESCE(application_url, ?),
+                    detail_scraped_at=CASE WHEN full_description IS NULL THEN ? ELSE detail_scraped_at END,
+                    detail_error=CASE WHEN full_description IS NULL THEN NULL ELSE detail_error END
+                    WHERE url=?""", (full_description, short_desc, url, now, url))
 
     conn.commit()
 
@@ -438,6 +461,7 @@ def _process_one(
 ) -> dict:
     """Search one employer, fetch details, store results."""
     emp = employers[employer_key]
+    outcome = {}
 
     try:
         jobs = search_employer(
@@ -445,6 +469,7 @@ def _process_one(
             location_filter=location_filter,
             accept_locs=accept_locs,
             reject_locs=reject_locs,
+            outcome=outcome,
         )
     except Exception as e:
         log.error("%s: ERROR searching '%s': %s", emp["name"], search_text, e)
@@ -456,6 +481,7 @@ def _process_one(
             "new": 0,
             "existing": 0,
             "error": str(e),
+            "failed": True,
         }
 
     if not jobs:
@@ -465,21 +491,24 @@ def _process_one(
             "found": 0,
             "new": 0,
             "existing": 0,
+            **({"error": outcome["error"], "failed": not outcome.get("pages")}
+               if outcome.get("error") else {}),
         }
 
+    search_cfg = config.load_search_config() if search_cfg is None else search_cfg
+    conn = get_connection()
+    detail_error = None
     try:
-        jobs = fetch_details(emp, jobs)
+        jobs = fetch_details(emp, jobs, conn,
+                             search_cfg.get("discovery", {}).get("workday_detail_cache_hours", 24))
     except Exception as e:
         log.error(
             "%s: ERROR fetching details for '%s': %s",
             emp["name"], search_text, e,
         )
+        detail_error = str(e)
 
-    search_cfg = (
-        config.load_search_config()
-        if search_cfg is None
-        else search_cfg
-    )
+    detail_failures = sum(bool(job.get("detail_error")) for job in jobs)
     jobs = [
         job for job in jobs
         if remote_allowed(
@@ -490,7 +519,6 @@ def _process_one(
             search_cfg,
         )
     ]
-    conn = get_connection()
     new, existing = store_results(conn, jobs, employers, search_cfg)
     log.info("%s: %d new, %d already in DB", emp["name"], new, existing)
 
@@ -500,6 +528,8 @@ def _process_one(
         "found": len(jobs),
         "new": new,
         "existing": existing,
+        **({"error": outcome.get("error") or detail_error or f"{detail_failures} detail failures",
+            "failed": False} if outcome.get("error") or detail_error or detail_failures else {}),
     }
 
 
@@ -532,12 +562,13 @@ def scrape_employers(
         reject_locs = []
 
     # Ensure DB schema
-    init_db()
+    workday_cache.initialize(init_db())
 
     total_new = 0
     total_existing = 0
     total_found = 0
     errors = 0
+    failed = 0
     t0 = time.time()
 
     exclusions = EmployerExclusions(search_cfg)
@@ -565,6 +596,7 @@ def scrape_employers(
 
                 if "error" in result:
                     errors += 1
+                    failed += int(result.get("failed", True))
 
                 if completed % 10 == 0 or completed == len(valid_keys):
                     elapsed = time.time() - t0
@@ -587,6 +619,7 @@ def scrape_employers(
 
             if "error" in result:
                 errors += 1
+                failed += int(result.get("failed", True))
 
             if completed % 10 == 0 or completed == len(valid_keys):
                 elapsed = time.time() - t0
@@ -602,7 +635,7 @@ def scrape_employers(
         "new": total_new,
         "existing": total_existing,
         "errors": errors,
-        "failed": errors,
+        "failed": failed,
         "attempted": len(valid_keys),
     }
 
@@ -670,9 +703,15 @@ def run_workday_discovery(
     grand_existing = 0
     grand_found = 0
     grand_errors = 0
+    grand_failed = 0
     grand_attempted = 0
 
+    deferred_queries = 0
     for i, query in enumerate(queries, 1):
+        if budget_for("workday").deferred:
+            deferred_queries = len(queries) - i + 1
+            log.warning("Workday: deferring %d remaining query rounds", deferred_queries)
+            break
         log.info("Query %d/%d: \"%s\"", i, len(queries), query)
         result = scrape_employers(
             search_text=query,
@@ -687,6 +726,7 @@ def run_workday_discovery(
         grand_existing += result["existing"]
         grand_found += result["found"]
         grand_errors += result["errors"]
+        grand_failed += result["failed"]
         grand_attempted += result["attempted"]
 
     log.info("Workday crawl done: %d found, %d new, %d existing across %d queries x %d employers",
@@ -698,6 +738,9 @@ def run_workday_discovery(
         "existing": grand_existing,
         "queries": len(queries),
         "errors": grand_errors,
-        "failed": grand_errors,
+        "failed": grand_failed,
         "attempted": grand_attempted,
+        "deferred_queries": deferred_queries,
+        "status": "partial" if deferred_queries and grand_failed < grand_attempted else
+                  "failed" if deferred_queries else "ok",
     }

@@ -27,7 +27,13 @@ def run(
     ),
     workers: int = typer.Option(
         1, "--workers", "-w",
-        help="Parallel threads for discovery/enrichment stages.",
+        min=1, help="Default enrichment threads; discovery is capped by search configuration.",
+    ),
+    discovery_workers: Optional[int] = typer.Option(
+        None, "--discovery-workers", min=1, help="Override discovery worker count. Request budgets still apply.",
+    ),
+    enrichment_workers: Optional[int] = typer.Option(
+        None, "--enrichment-workers", min=1, help="Override enrichment worker count.",
     ),
     stream: bool = typer.Option(
         False, "--stream",
@@ -103,6 +109,8 @@ def run(
         dry_run=dry_run,
         stream=stream,
         workers=workers,
+        discovery_workers=discovery_workers,
+        enrichment_workers=enrichment_workers,
         validation_mode=validation,
         sources=source,
     )

@@ -8,8 +8,12 @@ search configuration YAML (searches.yaml) rather than being hardcoded.
 """
 
 import logging
+import re
+import threading
+
+from applypilot_lab.runtime.infrastructure.rate_limit import budget_for, http_failure, RateLimited
+from applypilot_lab.vacancies.discovery.jobspy_errors import capture_provider_errors
 import sqlite3
-import time
 from datetime import datetime, timezone
 
 from jobspy import scrape_jobs
@@ -22,6 +26,7 @@ from applypilot_lab.vacancies.storage.repository import store_jobs
 from applypilot_lab.vacancies.discovery.locations import remote_allowed
 
 log = logging.getLogger(__name__)
+_jobspy_lock = threading.Lock()
 
 
 # -- Proxy parsing -----------------------------------------------------------
@@ -31,37 +36,53 @@ from applypilot_lab.runtime.infrastructure.network import parse_proxy
 
 # -- Retry wrapper -----------------------------------------------------------
 
-def _scrape_with_retry(
-    kwargs: dict,
-    max_retries: int = 2,
-    backoff: float = 5.0,
-):
-    """Call scrape_jobs with retry on transient failures."""
+def _scrape_provider(kwargs):
+    """Return data and an error flag; never discard partial DataFrames."""
+    site = kwargs["site_name"][0]
+    budget = budget_for(f"jobspy:{site}")
 
-    for attempt in range(max_retries + 1):
-        try:
-            return scrape_jobs(**kwargs)
-        except Exception as e:
-            err = str(e).lower()
-            transient = any(
-                k in err
-                for k in (
-                    "timeout", "429", "proxy", "connection", "reset",
-                    "refused",
-                )
-            )
-
-            if transient and attempt < max_retries:
-                wait = backoff * (attempt + 1)
-                log.warning(
-                    "Retry %d/%d in %.0fs: %s",
-                    attempt + 1,
-                    max_retries, wait, e,
-                )
-                time.sleep(wait)
-
-            else:
+    def scrape():
+        with capture_provider_errors() as observed:
+            try:
+                df = scrape_jobs(**kwargs)
+            except Exception as exc:
+                status, _ = http_failure(exc)
+                # A real HTTP exception exposes its header to the shared retry policy.
+                # An opaque exception/log does not; stop instead of guessing a delay.
+                if (observed.limited or re.search(r"\b429\b|too many requests|rate.limit", str(exc), re.I)) and status != 429:
+                    budget.defer()
+                    raise RateLimited(f"JobSpy {site}: HTTP 429") from exc
                 raise
+        if observed.limited:
+            budget.defer()
+        return df, observed.failed
+
+    # JobSpy uses internal worker threads and global logging configuration.
+    # Keep one outer call active so its error records belong to this provider.
+    with _jobspy_lock:
+        return budget.call(scrape)
+
+
+def _scrape_sites(kwargs):
+    """Isolate providers to retain valid results when another is rate limited."""
+    import pandas as pd
+    frames = []
+    failures = 0
+    complete = 0
+    for site in kwargs["site_name"]:
+        options = dict(kwargs, site_name=[site])
+        if site != "linkedin":
+            options.pop("linkedin_fetch_description", None)
+        try:
+            df, failed = _scrape_provider(options)
+            failures += int(failed)
+            complete += int(not failed or len(df) > 0)
+            frames.append(df)
+        except Exception as exc:
+            failures += 1
+            log.warning("JobSpy %s: %s", site, exc)
+    return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(),
+            failures, complete)
 
 
 # -- Location filtering ------------------------------------------------------
@@ -238,7 +259,6 @@ def _run_one_search(
     hours_old: int,
     proxy_config: dict | None,
     defaults: dict,
-    max_retries: int,
     accept_locs: list[str],
     reject_locs: list[str],
     glassdoor_map: dict,
@@ -258,6 +278,7 @@ def _run_one_search(
 
     all_dfs = []
     failed_groups = 0
+    complete_groups = 0
 
     # Run non-Glassdoor sites with original location
     if other_sites:
@@ -281,7 +302,9 @@ def _run_one_search(
         if "linkedin" in other_sites:
             kwargs["linkedin_fetch_description"] = True
         try:
-            df = _scrape_with_retry(kwargs, max_retries=max_retries)
+            df, failures, complete = _scrape_sites(kwargs)
+            failed_groups += failures
+            complete_groups += complete
             all_dfs.append(df)
         except Exception as e:
             failed_groups += 1
@@ -305,13 +328,15 @@ def _run_one_search(
         if proxy_config:
             gd_kwargs["proxies"] = [proxy_config["jobspy"]]
         try:
-            gd_df = _scrape_with_retry(gd_kwargs, max_retries=max_retries)
+            gd_df, failures, complete = _scrape_sites(gd_kwargs)
+            failed_groups += failures
+            complete_groups += complete
             all_dfs.append(gd_df)
         except Exception as e:
             failed_groups += 1
             log.error("[%s] (glassdoor): %s", label, e)
 
-    if not all_dfs:
+    if not all_dfs or not complete_groups:
         log.error("[%s]: all sites failed", label)
 
         return {
@@ -425,7 +450,9 @@ def search_jobs(
         kwargs["linkedin_fetch_description"] = True
 
     try:
-        df = scrape_jobs(**kwargs)
+        df, failures, complete = _scrape_sites(kwargs)
+        if not complete:
+            return {"error": "all JobSpy sites failed or deferred", "total": 0, "new": 0, "existing": 0}
     except Exception as e:
         log.error("JobSpy search failed: %s", e)
 
@@ -435,7 +462,7 @@ def search_jobs(
     log.info("JobSpy returned %d results", total)
 
     if total == 0:
-        return {"total": 0, "new": 0, "existing": 0}
+        return {"total": 0, "new": 0, "existing": 0, "errors": failures}
 
     if "site" in df.columns:
         site_counts = df["site"].value_counts()
@@ -451,7 +478,7 @@ def search_jobs(
     pending = conn.execute("SELECT COUNT(*) FROM jobs WHERE detail_scraped_at IS NULL").fetchone()[0]
     log.info("DB total: %d jobs, %d pending detail scrape", db_total, pending)
 
-    return {"total": total, "new": new, "existing": existing}
+    return {"total": total, "new": new, "existing": existing, "errors": failures}
 
 
 # -- Full crawl (all queries x all locations) --------------------------------
@@ -464,7 +491,6 @@ def _full_crawl(
     results_per_site: int = 100,
     hours_old: int = 72,
     proxy: str | None = None,
-    max_retries: int = 2,
 ) -> dict:
     """Run all search queries from search config across all locations."""
 
@@ -518,7 +544,7 @@ def _full_crawl(
     for s in searches:
         result = _run_one_search(
             s, sites, results_per_site, hours_old,
-            proxy_config, defaults, max_retries,
+            proxy_config, defaults,
             accept_locs, reject_locs, glassdoor_map, search_cfg=search_cfg,
         )
         completed += 1
@@ -590,7 +616,8 @@ def run_discovery(cfg: dict | None = None) -> dict:
             "errors": 0,
             "attempted": 0,
         }
-    results_per_site = cfg.get("defaults", {}).get("results_per_site", 100)
+    results_per_site = min(cfg.get("defaults", {}).get("results_per_site", 100),
+                           cfg.get("discovery", {}).get("jobspy_max_results_per_site", 50))
     hours_old = cfg.get("defaults", {}).get("hours_old", 72)
     tiers = cfg.get("tiers")
     locations = cfg.get("location_labels")

@@ -4,6 +4,7 @@ version = "0.4.0"
 description = "Adaptive agentic automation for the end-to-end job application lifecycle"
 readme = "README.md"
 license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 
 authors = [
@@ -19,7 +20,6 @@ keywords = ["job-search", "automation", "ai", "resume", "apply", "job-applicatio
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
-    "License :: OSI Approved :: GNU Affero General Public License v3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -47,7 +47,11 @@ gmail = [
 ]
 
 simplify = ["mcp>=2.3,<3"]
-dev = ["pytest>=7.0", "ruff>=0.1"]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.1",
+]
 jobspy = [
     "python-jobspy>=1.2,<2",
 ]
@@ -72,3 +76,17 @@ namespaces = false
 
 [tool.setuptools.package-data]
 "applypilot_lab.runtime.config" = ["resources/*.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["applypilot_lab"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+skip_empty = true
+precision = 2

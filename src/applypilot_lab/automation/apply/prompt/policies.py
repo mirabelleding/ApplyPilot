@@ -351,6 +351,14 @@ If submission was attempted but confirmation cannot be established,
 use RESULT:NEEDS_REVIEW:submission_uncertain. Never retry submission
 while its outcome is uncertain.
 
+If the employer explicitly rejects submission because the applicant
+has reached a maximum number of applications, stop with
+RESULT:NEEDS_REVIEW:application_limit_reached.
+This is an application quota, not site_blocked, rate_limited or
+already_applied. Record the stated application limit and reset
+conditions in the reflection. Do not attempt further submissions
+or circumvent the restriction.
+
 For ordinary transient failures before submission, use RESULT:FAILED
 with network_error, connection_timeout, navigation_timeout,
 service_unavailable, page_error, field_interaction_error or stuck.

@@ -138,13 +138,16 @@ def _run_stage_streaming(
 
         return
 
-    # Scoring failures remain pending in the database, but must not be
-    # attempted again until the next pipeline execution.
+    # Deferred enrichment and scoring failures remain pending, but must
+    # not be attempted again until the next pipeline execution.
     attempted: set[str] = set()
-    scoring_errors = 0
+    stage_errors = 0
 
     if stage == "score":
         from applypilot_lab.vacancies.scoring import pending_score_jobs
+        kwargs["attempted"] = attempted
+    elif stage == "enrich":
+        from applypilot_lab.vacancies.enrichment.crawler import pending_detail_jobs
         kwargs["attempted"] = attempted
 
     # For downstream stages: loop until upstream done + no pending work
@@ -160,7 +163,8 @@ def _run_stage_streaming(
         upstream_done = upstream is None or tracker.is_done(upstream)
         pending = (
             len(pending_score_jobs(get_connection(), attempted))
-            if stage == "score" else _count_pending(stage, min_score)
+            if stage == "score" else len(pending_detail_jobs(get_connection(), attempted))
+            if stage == "enrich" else _count_pending(stage, min_score)
         )
 
         if pending > 0:
@@ -168,8 +172,8 @@ def _run_stage_streaming(
                 result = runner(**kwargs)
                 passes += 1
 
-                if stage == "score":
-                    scoring_errors += result.get("errors", 0)
+                if stage in ("score", "enrich"):
+                    stage_errors += result.get("errors", 0)
 
                     if result.get("status", "").startswith("error:"):
                         tracker.mark_done(stage, {**result, "passes": passes})
@@ -179,7 +183,7 @@ def _run_stage_streaming(
                 log.error("Stage '%s' error (pass %d): %s", stage, passes, e)
                 passes += 1
 
-                if stage == "score":
+                if stage in ("score", "enrich"):
                     tracker.mark_done(
                         stage,
                         {"status": f"error: {e}", "passes": passes},
@@ -195,14 +199,15 @@ def _run_stage_streaming(
                 break
 
     tracker.mark_done(stage, {
-        "status": "partial" if scoring_errors else "ok",
+        "status": "partial" if stage_errors else "ok",
         "passes": passes,
     })
 
 
 def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
                     validation_mode: str = "normal",
-                    sources: list[str] | None = None) -> dict:
+                    sources: list[str] | None = None,
+                    discovery_workers: int | None = None) -> dict:
     """Execute stages one at a time (original behavior)."""
     results: list[dict] = []
     errors: dict[str, str] = {}
@@ -226,7 +231,7 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
                 kwargs["validation_mode"] = validation_mode
 
             if name in ("discover", "enrich"):
-                kwargs["workers"] = workers
+                kwargs["workers"] = (discovery_workers or workers) if name == "discover" else workers
 
             if name == "discover":
                 kwargs["sources"] = sources
@@ -258,7 +263,8 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
 
 def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
                    validation_mode: str = "normal",
-                   sources: list[str] | None = None) -> dict:
+                   sources: list[str] | None = None,
+                   discovery_workers: int | None = None) -> dict:
     """Execute stages concurrently with DB as conveyor belt."""
     tracker = _StageTracker()
     stop_event = threading.Event()
@@ -281,7 +287,8 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
         t = threading.Thread(
             target=_run_stage_streaming,
             args=(
-                name, tracker, stop_event, min_score, workers, validation_mode,
+                name, tracker, stop_event, min_score,
+                (discovery_workers or workers) if name == "discover" else workers, validation_mode,
                 sources,
             ),
             name=f"stage-{name}",
@@ -334,6 +341,8 @@ def run_pipeline(
     workers: int = 1,
     validation_mode: str = "normal",
     sources: list[str] | None = None,
+    discovery_workers: int | None = None,
+    enrichment_workers: int | None = None,
 ) -> dict:
     """Run pipeline stages.
 
@@ -362,7 +371,14 @@ def run_pipeline(
 
     if sources and "discover" not in ordered:
         raise ConfigError("--source requires the discover stage")
-    load_search_config()
+    search = load_search_config()
+    from applypilot_lab.runtime.infrastructure.rate_limit import configure_discovery
+    configure_discovery(search)
+    if discovery_workers is None:
+        discovery_workers = min(workers, search.get("discovery", {}).get("workers", 1))
+    enrichment_workers = workers if enrichment_workers is None else enrichment_workers
+    if min(discovery_workers, enrichment_workers) < 1:
+        raise ValueError("worker counts must be positive")
 
     # Banner
     mode = "streaming" if stream else "sequential"
@@ -372,7 +388,8 @@ def run_pipeline(
         border_style="blue",
     ))
     console.print(f"  Min score:  {min_score}")
-    console.print(f"  Workers:    {workers}")
+    console.print(f"  Discovery workers:  {discovery_workers}")
+    console.print(f"  Enrichment workers: {enrichment_workers}")
     console.print(f"  Validation: {validation_mode}")
     console.print(f"  Stages:     {' -> '.join(ordered)}")
 
@@ -397,17 +414,19 @@ def run_pipeline(
     if stream:
         result = _run_streaming(
             ordered, min_score,
-            workers=workers,
+            workers=enrichment_workers,
             validation_mode=validation_mode,
             sources=sources,
+            discovery_workers=discovery_workers,
         )
 
     else:
         result = _run_sequential(
             ordered, min_score,
-            workers=workers,
+            workers=enrichment_workers,
             validation_mode=validation_mode,
             sources=sources,
+            discovery_workers=discovery_workers,
         )
 
     # Summary table

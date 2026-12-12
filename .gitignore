@@ -23,6 +23,10 @@ learning/OPEN_ISSUES.md
 gmail/token.json
 gmail/credentials.json
 logs/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
 
 # MCP configs (per-machine)
 .mcp*.json

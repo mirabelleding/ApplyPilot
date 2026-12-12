@@ -7,6 +7,7 @@ REVIEW_REASONS = {
     "account_required",
     "sso_required",
     "site_blocked",
+    "application_limit_reached",
     "missing_screening_answer",
     "consent_required",
     "submission_uncertain",
