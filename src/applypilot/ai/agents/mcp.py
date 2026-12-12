@@ -1,0 +1,119 @@
+"""Mcp."""
+from __future__ import annotations
+
+import json
+import sys
+from applypilot import config
+
+import os
+import sys
+from applypilot import config
+
+
+def build_playwright_override_args(cdp_port: int) -> list[str]:
+    """Build `codex exec -c` overrides for the Playwright MCP server."""
+    args = [
+        "@playwright/mcp@latest",
+        f"--cdp-endpoint=http://localhost:{cdp_port}",
+        f"--viewport-size={config.DEFAULTS['viewport']}",
+        "--caps=vision",
+    ]
+
+    return [
+        "-c",
+        'mcp_servers.playwright.command="npx"',
+        "-c",
+        f"mcp_servers.playwright.args={json.dumps(args)}",
+    ]
+
+
+def build_simplify_mcp_config(cdp_port: int) -> dict:
+    return {
+        "command": sys.executable,
+        "args": [
+            "-m",
+            "applypilot.integrations.simplify_mcp",
+            "--cdp-port",
+            str(cdp_port),
+        ],
+    }
+
+
+def build_simplify_override_args(cdp_port: int) -> list[str]:
+    server = build_simplify_mcp_config(cdp_port)
+
+    return [
+        "-c",
+        f'mcp_servers.simplify.command={json.dumps(server["command"])}',
+        "-c",
+        f'mcp_servers.simplify.args={json.dumps(server["args"])}',
+        "-c",
+        'mcp_servers.simplify.tools.autofill.approval_mode="approve"',
+    ]
+
+
+def build_gmail_override_args(mail_context: str = "") -> list[str]:
+    return [
+        "-c",
+        f"mcp_servers.gmail.command={json.dumps(sys.executable)}",
+        "-c",
+        'mcp_servers.gmail.args=["-m", "applypilot.integrations.gmail_mcp"]',
+        "-c",
+        (
+            "mcp_servers.gmail.env.APPLYPILOT_DIR="
+            f"{json.dumps(str(config.APP_DIR.resolve()))}"
+        ),
+        "-c",
+        'mcp_servers.gmail.tools.mailbox_status.approval_mode="approve"',
+        "-c",
+        'mcp_servers.gmail.tools.check_test_email.approval_mode="approve"',
+        "-c",
+        'mcp_servers.gmail.tools.check_recruitment_email.approval_mode="approve"',
+        "-c",
+        f"mcp_servers.gmail.env.APPLYPILOT_MAIL_CONTEXT={json.dumps(mail_context)}",
+    ]
+
+
+def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
+    """Build MCP config dict for a specific CDP port."""
+    mcp_config = {
+        "mcpServers": {
+            "playwright": {
+                "command": "npx",
+                "args": [
+                    "@playwright/mcp@latest",
+                    f"--cdp-endpoint=http://localhost:{cdp_port}",
+                    f"--viewport-size={config.DEFAULTS['viewport']}",
+                ],
+            },
+        }
+    }
+
+    if config.SIMPLIFY_ENABLED:
+        mcp_config["mcpServers"]["simplify"] = build_simplify_mcp_config(cdp_port)
+        mcp_config["mcpServers"]["playwright"]["args"].append("--caps=vision")
+
+    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+        mcp_config["mcpServers"]["gmail"] = {
+            "command": sys.executable,
+            "args": ["-m", "applypilot.integrations.gmail_mcp"],
+            "env": {
+                "APPLYPILOT_DIR": str(config.APP_DIR.resolve()),
+                "APPLYPILOT_MAIL_CONTEXT": mail_context,
+            },
+        }
+
+    return mcp_config
+
+
+def _make_codex_overrides(cdp_port: int, mail_context: str = "") -> list[str]:
+    """Build `codex exec -c` overrides for Playwright MCP."""
+    args = build_playwright_override_args(cdp_port)
+
+    if config.SIMPLIFY_ENABLED:
+        args.extend(build_simplify_override_args(cdp_port))
+
+    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+        args.extend(build_gmail_override_args(mail_context))
+
+    return args

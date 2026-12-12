@@ -1,6 +1,6 @@
 import sqlite3
 
-from applypilot.job_identity import canonical_job_identity, register_application_guard
+from applypilot.vacancies.identity import canonical_job_identity, register_application_guard
 
 
 def test_greenhouse_job_and_apply_aliases():

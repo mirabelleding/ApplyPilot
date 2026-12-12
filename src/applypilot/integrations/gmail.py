@@ -11,7 +11,7 @@ from applypilot.config import (
     load_profile,
 )
 
-from applypilot.security import private_directory, private_write_text
+from applypilot.infrastructure.security import private_directory, private_write_text
 
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly"

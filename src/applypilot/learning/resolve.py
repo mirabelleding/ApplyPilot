@@ -13,7 +13,7 @@ from typing import Callable
 import typer
 
 from applypilot import config
-from applypilot.agent import get_agent_backend
+from applypilot.ai.agents.backends import get_agent_backend
 from applypilot.learning.memory import Memory
 
 
@@ -25,7 +25,7 @@ def _ask_agent(prompt: str) -> str:
     backend = get_agent_backend()
 
     if backend.name == "codex":
-        from applypilot.llm import CodexLLMClient
+        from applypilot.ai.llm.codex import CodexLLMClient
 
         return CodexLLMClient(backend.model).ask(prompt)
 

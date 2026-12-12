@@ -86,6 +86,8 @@ applypilot apply --dry-run  # Execute applications without final submission
 ```
 
 
+See [Architecture](docs/architecture.md) for the package structure and execution boundaries.
+
 ## The Pipeline
 
 ApplyPilot separates vacancy discovery and application preparation from autonomous application execution. The preparation pipeline consists of modular stages that can be executed sequentially, concurrently, or individually.

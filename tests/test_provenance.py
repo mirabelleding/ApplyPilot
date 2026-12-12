@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from applypilot import provenance
+from applypilot.infrastructure import provenance
 
 COMMIT = "a" * 40
 
@@ -66,7 +66,7 @@ def test_checkout_version(tmp_path):
 
 
 def test_source_checkout_precedes_metadata(monkeypatch, tmp_path):
-    source = tmp_path / "src" / "applypilot" / "provenance.py"
+    source = tmp_path / "src" / "applypilot" / "infrastructure" / "provenance.py"
     monkeypatch.setattr(provenance, "__file__", str(source))
     monkeypatch.setattr(provenance, "installed_git_commit", lambda: COMMIT)
     assert provenance.git_version() == COMMIT

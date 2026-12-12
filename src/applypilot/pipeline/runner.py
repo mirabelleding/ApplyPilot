@@ -1,0 +1,479 @@
+"""Runner."""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from datetime import datetime
+from rich.panel import Panel
+from rich.table import Table
+from applypilot.config import ensure_dirs, load_env
+from applypilot.vacancies.storage.connection import get_connection
+from applypilot.vacancies.storage.repository import get_stats
+from applypilot.vacancies.storage.schema import init_db
+from applypilot.pipeline.stages import STAGE_META, STAGE_ORDER, _STAGE_RUNNERS, _UPSTREAM, _resolve_stages
+from rich.console import Console
+
+log = logging.getLogger(__name__)
+console = Console()
+
+
+class _StageTracker:
+    """Thread-safe tracker for which stages have finished producing work."""
+
+    def __init__(self):
+        self._events: dict[str, threading.Event] = {
+            stage: threading.Event() for stage in STAGE_ORDER
+        }
+        self._results: dict[str, dict] = {}
+        self._lock = threading.Lock()
+
+    def mark_done(self, stage: str, result: dict | None = None) -> None:
+        with self._lock:
+            self._results[stage] = result or {"status": "ok"}
+        self._events[stage].set()
+
+    def is_done(self, stage: str) -> bool:
+        return self._events[stage].is_set()
+
+    def wait(self, stage: str, timeout: float | None = None) -> bool:
+        return self._events[stage].wait(timeout=timeout)
+
+    def get_results(self) -> dict[str, dict]:
+        with self._lock:
+            return dict(self._results)
+
+
+_PENDING_SQL: dict[str, str] = {
+    "enrich": "SELECT COUNT(*) FROM jobs_work_queue WHERE detail_scraped_at IS NULL",
+    "score":  "SELECT COUNT(*) FROM jobs_work_queue WHERE full_description IS NOT NULL AND fit_score IS NULL",
+    "tailor": (
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE fit_score >= ? "
+        "AND full_description IS NOT NULL "
+        "AND tailored_resume_path IS NULL "
+        "AND COALESCE(tailor_attempts, 0) < 5"
+    ),
+    "cover": (
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE fit_score >= ? AND tailored_resume_path IS NOT NULL "
+        "AND full_description IS NOT NULL "
+        "AND (cover_letter_path IS NULL OR cover_letter_path = '') "
+        "AND COALESCE(cover_attempts, 0) < 5"
+    ),
+    "pdf": (
+        "SELECT COUNT(*) FROM jobs_work_queue WHERE tailored_resume_path IS NOT NULL "
+        "AND tailored_resume_path LIKE '%.txt'"
+    ),
+}
+
+
+_STREAM_POLL_INTERVAL = 10
+
+
+def _count_pending(stage: str, min_score: int = 7) -> int:
+    """Count pending work items for a stage."""
+    sql = _PENDING_SQL.get(stage)
+
+    if sql is None:
+        return 0
+    conn = get_connection()
+    from applypilot.vacancies.canonical import refresh_canonical_jobs
+    refresh_canonical_jobs(conn)
+
+    if stage == "pdf":
+        from pathlib import Path
+        rows = conn.execute("SELECT tailored_resume_path FROM jobs_work_queue WHERE tailored_resume_path LIKE '%.txt'")
+
+        return sum(
+            (
+                Path(row[0]).is_file()
+                and not Path(row[0]).with_suffix(".pdf").is_file()
+            )
+            for row in rows
+        )
+
+    if "?" in sql:
+        return conn.execute(sql, (min_score,)).fetchone()[0]
+
+    return conn.execute(sql).fetchone()[0]
+
+
+def _run_stage_streaming(
+    stage: str,
+    tracker: _StageTracker,
+    stop_event: threading.Event,
+    min_score: int = 7,
+    workers: int = 1,
+    validation_mode: str = "normal",
+    sources: list[str] | None = None,
+) -> None:
+    """Run a single stage in streaming mode: loop until upstream done + no work.
+
+    For discover: runs once, then marks done.
+    For all others: polls DB for pending work, runs the batch processor,
+    and repeats until upstream is done and no pending work remains.
+    """
+    runner = _STAGE_RUNNERS[stage]
+    kwargs: dict = {}
+
+    if stage in ("tailor", "cover"):
+        kwargs["min_score"] = min_score
+        kwargs["validation_mode"] = validation_mode
+
+    if stage in ("discover", "enrich"):
+        kwargs["workers"] = workers
+
+    if stage == "discover":
+        kwargs["sources"] = sources
+
+    upstream = _UPSTREAM[stage]
+
+    if stage == "discover":
+        # Discover runs once (its sub-scrapers already do their full crawl)
+        try:
+            result = runner(**kwargs)
+            tracker.mark_done(stage, result)
+        except Exception as e:
+            log.exception("Stage '%s' crashed", stage)
+            tracker.mark_done(stage, {"status": f"error: {e}"})
+
+        return
+
+    # Scoring failures remain pending in the database, but must not be
+    # attempted again until the next pipeline execution.
+    attempted: set[str] = set()
+    scoring_errors = 0
+
+    if stage == "score":
+        from applypilot.vacancies.scoring import pending_score_jobs
+        kwargs["attempted"] = attempted
+
+    # For downstream stages: loop until upstream done + no pending work
+    passes = 0
+
+    while not stop_event.is_set():
+        # Wait for upstream to start producing work (first pass only)
+        if passes == 0 and upstream and not tracker.is_done(upstream):
+            tracker.wait(upstream, timeout=_STREAM_POLL_INTERVAL)
+
+        # Check completion before querying so we cannot miss a final batch
+        # written immediately before the upstream stage marks itself done.
+        upstream_done = upstream is None or tracker.is_done(upstream)
+        pending = (
+            len(pending_score_jobs(get_connection(), attempted))
+            if stage == "score" else _count_pending(stage, min_score)
+        )
+
+        if pending > 0:
+            try:
+                result = runner(**kwargs)
+                passes += 1
+
+                if stage == "score":
+                    scoring_errors += result.get("errors", 0)
+
+                    if result.get("status", "").startswith("error:"):
+                        tracker.mark_done(stage, {**result, "passes": passes})
+
+                        return
+            except Exception as e:
+                log.error("Stage '%s' error (pass %d): %s", stage, passes, e)
+                passes += 1
+
+                if stage == "score":
+                    tracker.mark_done(
+                        stage,
+                        {"status": f"error: {e}", "passes": passes},
+                    )
+
+                    return
+
+        else:
+            if upstream_done:
+                break
+
+            if stop_event.wait(timeout=_STREAM_POLL_INTERVAL):
+                break
+
+    tracker.mark_done(stage, {
+        "status": "partial" if scoring_errors else "ok",
+        "passes": passes,
+    })
+
+
+def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
+                    validation_mode: str = "normal",
+                    sources: list[str] | None = None) -> dict:
+    """Execute stages one at a time (original behavior)."""
+    results: list[dict] = []
+    errors: dict[str, str] = {}
+    pipeline_start = time.time()
+
+    for name in ordered:
+        meta = STAGE_META[name]
+        console.print(f"\n{'=' * 70}")
+        console.print(f"  [bold]STAGE: {name}[/bold] — {meta['desc']}")
+        console.print(f"  Started: {datetime.now().strftime('%H:%M:%S')}")
+        console.print(f"{'=' * 70}")
+
+        t0 = time.time()
+        runner = _STAGE_RUNNERS[name]
+
+        try:
+            kwargs: dict = {}
+
+            if name in ("tailor", "cover"):
+                kwargs["min_score"] = min_score
+                kwargs["validation_mode"] = validation_mode
+
+            if name in ("discover", "enrich"):
+                kwargs["workers"] = workers
+
+            if name == "discover":
+                kwargs["sources"] = sources
+            result = runner(**kwargs)
+            elapsed = time.time() - t0
+            status = (
+                result.get("status", "ok")
+                if isinstance(result, dict)
+                else "ok"
+            )
+
+        except Exception as e:
+            elapsed = time.time() - t0
+            status = f"error: {e}"
+            log.exception("Stage '%s' crashed", name)
+            console.print(f"\n  [red]STAGE FAILED:[/red] {e}")
+
+        results.append({"stage": name, "status": status, "elapsed": elapsed})
+
+        if status not in ("ok", "partial", "skipped"):
+            errors[name] = status
+
+        console.print(f"\n  Stage '{name}' completed in {elapsed:.1f}s — {status}")
+
+    total_elapsed = time.time() - pipeline_start
+
+    return {"stages": results, "errors": errors, "elapsed": total_elapsed}
+
+
+def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
+                   validation_mode: str = "normal",
+                   sources: list[str] | None = None) -> dict:
+    """Execute stages concurrently with DB as conveyor belt."""
+    tracker = _StageTracker()
+    stop_event = threading.Event()
+    pipeline_start = time.time()
+
+    console.print(f"\n  [bold cyan]STREAMING MODE[/bold cyan] — stages run concurrently")
+    console.print(f"  Poll interval: {_STREAM_POLL_INTERVAL}s\n")
+
+    # Mark stages NOT in `ordered` as done so downstream doesn't wait for them
+    for stage in STAGE_ORDER:
+        if stage not in ordered:
+            tracker.mark_done(stage, {"status": "skipped"})
+
+    # Launch each stage in its own thread
+    threads: dict[str, threading.Thread] = {}
+    start_times: dict[str, float] = {}
+
+    for name in ordered:
+        start_times[name] = time.time()
+        t = threading.Thread(
+            target=_run_stage_streaming,
+            args=(
+                name, tracker, stop_event, min_score, workers, validation_mode,
+                sources,
+            ),
+            name=f"stage-{name}",
+            daemon=True,
+        )
+        threads[name] = t
+        t.start()
+        console.print(f"  [dim]Started thread:[/dim] {name}")
+
+    # Wait for all threads to finish
+    try:
+        for name in ordered:
+            threads[name].join()
+            elapsed = time.time() - start_times[name]
+            console.print(
+                f"  [green]Completed:[/green] {name} ({elapsed:.1f}s)"
+            )
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Interrupted — stopping stages...[/yellow]")
+        stop_event.set()
+
+        for t in threads.values():
+            t.join(timeout=10)
+
+    total_elapsed = time.time() - pipeline_start
+
+    # Build results from tracker
+    all_results = tracker.get_results()
+    results: list[dict] = []
+    errors: dict[str, str] = {}
+
+    for name in ordered:
+        r = all_results.get(name, {"status": "unknown"})
+        elapsed = time.time() - start_times.get(name, pipeline_start)
+        status = r.get("status", "ok")
+
+        results.append({"stage": name, "status": status, "elapsed": elapsed})
+
+        if status not in ("ok", "partial", "skipped"):
+            errors[name] = status
+
+    return {"stages": results, "errors": errors, "elapsed": total_elapsed}
+
+
+def run_pipeline(
+    stages: list[str] | None = None,
+    min_score: int = 7,
+    dry_run: bool = False,
+    stream: bool = False,
+    workers: int = 1,
+    validation_mode: str = "normal",
+    sources: list[str] | None = None,
+) -> dict:
+    """Run pipeline stages.
+
+    Args:
+        stages: List of stage names, or None / ["all"] for full pipeline.
+        min_score: Minimum fit score for tailor/cover stages.
+        dry_run: If True, preview stages without executing.
+        stream: If True, run stages concurrently (streaming mode).
+        workers: Number of parallel threads for discovery/enrichment stages.
+
+    Returns:
+        Dict with keys: stages (list of result dicts), errors (dict), elapsed (float).
+    """
+    # Bootstrap
+    load_env()
+    ensure_dirs()
+    init_db()
+
+    # Resolve stages
+    if stages is None:
+        stages = ["all"]
+    ordered = _resolve_stages(stages)
+    from applypilot.config import load_search_config
+    from applypilot.config.schemas import ConfigError, validate_sources
+    validate_sources(sources)
+
+    if sources and "discover" not in ordered:
+        raise ConfigError("--source requires the discover stage")
+    load_search_config()
+
+    # Banner
+    mode = "streaming" if stream else "sequential"
+    console.print()
+    console.print(Panel.fit(
+        f"[bold]ApplyPilot Pipeline[/bold] ({mode})",
+        border_style="blue",
+    ))
+    console.print(f"  Min score:  {min_score}")
+    console.print(f"  Workers:    {workers}")
+    console.print(f"  Validation: {validation_mode}")
+    console.print(f"  Stages:     {' -> '.join(ordered)}")
+
+    if "discover" in ordered:
+        console.print(f"  Sources:    {', '.join(validate_sources(sources))}")
+
+    # Pre-run stats
+    pre_stats = get_stats()
+    console.print(f"  DB:        {pre_stats['total']} jobs, {pre_stats['pending_detail']} pending enrichment")
+
+    if dry_run:
+        console.print(f"\n  [yellow]DRY RUN[/yellow] — would execute ({mode}):")
+
+        for name in ordered:
+            meta = STAGE_META[name]
+            console.print(f"    {name:<12s}  {meta['desc']}")
+        console.print(f"\n  No changes made.")
+
+        return {"stages": [], "errors": {}, "elapsed": 0.0}
+
+    # Execute
+    if stream:
+        result = _run_streaming(
+            ordered, min_score,
+            workers=workers,
+            validation_mode=validation_mode,
+            sources=sources,
+        )
+
+    else:
+        result = _run_sequential(
+            ordered, min_score,
+            workers=workers,
+            validation_mode=validation_mode,
+            sources=sources,
+        )
+
+    # Summary table
+    final = get_stats()
+
+    stage_metrics = {
+        "discover": "total",
+        "enrich": "with_description",
+        "score": "scored",
+        "tailor": "tailored",
+        "cover": "with_cover_letter",
+    }
+
+    console.print(f"\n{'=' * 70}")
+    summary = Table(
+        title="Pipeline Summary",
+        show_header=True,
+        header_style="bold",
+    )
+    summary.add_column("Stage", style="bold")
+    summary.add_column("Status")
+    summary.add_column("Count", justify="right")
+    summary.add_column("Time", justify="right")
+
+    for r in result["stages"]:
+        elapsed_str = f"{r['elapsed']:.1f}s"
+        status_display = r["status"][:30]
+
+        style = (
+            "sea_green3" if r["status"] == "ok"
+            else "tan" if r["status"] in ("partial", "skipped")
+            else "indian_red"
+        )
+
+        metric = stage_metrics.get(r["stage"])
+        count = str(final[metric] - pre_stats[metric]) if metric else "—"
+
+        summary.add_row(
+            r["stage"],
+            f"[{style}]{status_display}[/{style}]",
+            count,
+            elapsed_str,
+        )
+
+    summary.add_section()
+    summary.add_row(
+        "Total",
+        "",
+        "",
+        f"{result['elapsed']:.1f}s",
+        style="bold",
+    )
+    console.print(summary)
+
+    # Final DB stats
+    console.print(f"\n  [bold]DB Final State:[/bold]")
+    console.print(f"    Total jobs:     {final['total']} (source records)")
+    console.print(f"    Unique jobs:    {final['canonical_total']}")
+    console.print(f"    Active jobs:    {final['active_vacancies']}")
+    console.print(f"    Duplicate rows: {final['duplicate_records']}")
+    console.print(f"    With desc:      {final['with_description']}")
+    console.print(f"    Scored:         {final['scored']}")
+    console.print(f"    Tailored:       {final['tailored']}")
+    console.print(f"    Cover letters:  {final['with_cover_letter']}")
+    console.print(f"    Ready to apply: {final['ready_to_apply']}")
+    console.print(f"    Applied:        {final['applied']}")
+    console.print(f"{'=' * 70}\n")
+
+    return result

@@ -47,7 +47,7 @@ When changing dependency metadata, run `uv lock` and include the updated lockfil
 - Include regression tests for behavioural changes and correct configuration
   examples or documentation where appropriate.
 - For discovery configuration, use the packaged YAML files under
-  `src/applypilot/config/` and follow the existing schemas. Provider-specific
+  `src/applypilot/config/resources/` and follow the existing schemas. Provider-specific
   discovery can be selected with `pilot run discover --source PROVIDER`.
 - Keep security-sensitive changes separate where practical; read
   [Security and Privacy](docs/security.md) before handling application artefacts.
@@ -56,14 +56,14 @@ When changing dependency metadata, run `uv lock` and include the updated lockfil
 
 | Location | Responsibility |
 |---|---|
-| `src/applypilot/discovery/` | Vacancy discovery, provider adapters and availability tracking |
-| `src/applypilot/enrichment/` | Job description extraction |
-| `src/applypilot/scoring/` | Compatibility scoring and application document preparation |
+| `src/applypilot/vacancies/discovery/` | Vacancy discovery, provider adapters and availability tracking |
+| `src/applypilot/vacancies/enrichment/` | Job description extraction |
+| `src/applypilot/vacancies/scoring.py` and `src/applypilot/documents/` | Compatibility scoring and application document preparation |
 | `src/applypilot/apply/` | Browser-driven execution, process control and scheduling |
 | `src/applypilot/learning/` | Persistent learning and applicant knowledge resolution |
 | `src/applypilot/integrations/` | Optional Gmail and Simplify integrations |
-| `src/applypilot/config/` | Packaged configuration templates and provider registries |
-| `src/applypilot/wizard/` | Interactive initialization |
+| `src/applypilot/config/resources/` | Packaged configuration templates and provider registries |
+| `src/applypilot/cli/wizard/` | Interactive initialization |
 | `tests/` | Regression and synthetic integration tests |
 | `examples/`, `docs/` | Configuration examples and technical documentation |
 

@@ -1,9 +1,10 @@
+from applypilot.vacancies.storage import repository
 """Regression tests for dynamic application status reporting."""
 import sqlite3
 
 import pytest
 
-from applypilot import canonical, database
+from applypilot.vacancies import canonical, storage as database
 
 
 @pytest.fixture
@@ -11,7 +12,7 @@ def status_db(monkeypatch):
     # Isolate reporting from canonical identity construction. The view mirrors
     # the production queue: one representative per active canonical vacancy.
     monkeypatch.setattr(canonical, "refresh_canonical_jobs", lambda conn: None)
-    monkeypatch.setattr(database, "TAILOR_RESUME", False)
+    monkeypatch.setattr(repository, "TAILOR_RESUME", False)
     conn = sqlite3.connect(":memory:")
     conn.executescript("""
         CREATE TABLE jobs (
@@ -92,7 +93,7 @@ def test_default_threshold(status_db):
 
 
 def test_tailoring_requirement(status_db, monkeypatch):
-    monkeypatch.setattr(database, "TAILOR_RESUME", True)
+    monkeypatch.setattr(repository, "TAILOR_RESUME", True)
     assert database.get_stats(status_db)["ready_to_apply"] == 1
     assert database.get_stats(status_db, min_score=10)["ready_to_apply"] == 0
 

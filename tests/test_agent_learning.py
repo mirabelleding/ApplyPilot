@@ -300,7 +300,7 @@ def test_generated_prompt_uses_scoped_context_and_stable_prefix(
     monkeypatch,
 ):
     from applypilot import config
-    from applypilot.apply import prompt
+    from applypilot.apply.prompt import builder as prompt
 
     monkeypatch.setattr(config, "APP_DIR", tmp_path)
     monkeypatch.setattr(config, "SIMPLIFY_ENABLED", True)

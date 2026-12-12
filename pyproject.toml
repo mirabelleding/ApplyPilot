@@ -48,6 +48,9 @@ gmail = [
 
 simplify = ["mcp>=2.3,<3"]
 dev = ["pytest>=7.0", "ruff>=0.1"]
+jobspy = [
+    "python-jobspy>=1.2,<2",
+]
 
 [project.scripts]
 applypilot = "applypilot.cli:app"
@@ -67,7 +70,7 @@ build-backend = "hatchling.build"
 packages = ["src/applypilot"]
 
 [tool.hatch.build]
-artifacts = ["src/applypilot/config/*.yaml"]
+artifacts = ["src/applypilot/config/resources/*.yaml"]
 
 [tool.ruff]
 target-version = "py311"

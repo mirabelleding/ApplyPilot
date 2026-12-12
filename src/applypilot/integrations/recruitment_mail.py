@@ -7,7 +7,7 @@ import time
 from email.utils import getaddresses
 from urllib.parse import urlsplit
 
-from applypilot.job_identity import canonical_job_identity
+from applypilot.vacancies.identity import canonical_job_identity
 
 _AGGREGATORS = {"indeed.com", "indeed.ca", "linkedin.com", "glassdoor.com", "glassdoor.ca",
                 "ziprecruiter.com", "google.com", "jobbank.gc.ca", "careerjet.ca"}

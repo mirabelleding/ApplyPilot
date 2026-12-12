@@ -2,13 +2,7 @@ import sqlite3
 
 import pytest
 
-from applypilot.canonical import (
-    init_canonical_schema,
-    is_current_work_item,
-    refresh_canonical_jobs,
-    resolve_target,
-    url_key,
-)
+from applypilot.vacancies.canonical import init_canonical_schema, is_current_work_item, refresh_canonical_jobs, resolve_target, url_key
 
 DIRECT = "https://job-boards.greenhouse.io/acme/jobs/123"
 ALIAS = "https://www.linkedin.com/jobs/view/123456789"

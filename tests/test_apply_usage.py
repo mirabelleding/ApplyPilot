@@ -1,12 +1,6 @@
 import pytest
 
-from applypilot.apply.usage import (
-    TokenUsage,
-    is_usage_exhausted,
-    is_usage_exhausted_line,
-    may_have_submitted,
-    normalize_usage,
-)
+from applypilot.ai.agents.usage import TokenUsage, is_usage_exhausted, is_usage_exhausted_line, may_have_submitted, normalize_usage
 
 
 def test_codex_usage():
@@ -122,7 +116,9 @@ def test_submission_risk():
 
 
 def test_dashboard_usage_aggregation():
-    from applypilot.apply import dashboard
+    from applypilot.ui.application import ApplicationDashboard
+
+    dashboard = ApplicationDashboard()
 
     dashboard.reset_dashboard("gpt-6-luna")
 
@@ -148,7 +144,9 @@ def test_dashboard_layout():
 
     from rich.console import Console
 
-    from applypilot.apply import dashboard
+    from applypilot.ui.application import ApplicationDashboard
+
+    dashboard = ApplicationDashboard()
 
     dashboard.reset_dashboard("gpt-6-luna")
 

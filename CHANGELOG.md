@@ -1,32 +1,45 @@
-# Changelog
+# Laboratoire Development
+Selected changes introduced by ApplyPilot-Laboratoire.
+Git history provides the detailed development record.
 
-Selected changes to ApplyPilot-Laboratoire. Earlier upstream release notes
-are retained for provenance; Git history provides the detailed record.
-
-## [0.4.0] — Laboratoire development
+## [0.4.0] — Unreleased
 
 ### Added
 
-- Codex support for preparation and browser-driven application execution.
-- Expanded public ATS discovery, freshness tracking and canonical vacancy deduplication.
-- Persistent agent learning, grouped knowledge resolution and scoped recruitment account hints.
-- Optional Simplify Copilot and read-only recruitment mailbox integrations.
-- Persistent execution telemetry, normalized token usage and quota exhaustion handling.
-- Strict nested Pydantic validation, configurable browser dimensions and the `pilot` CLI alias.
-- Automated cross-version testing on Python 3.11–3.13.
-- Installed Git revision provenance and local checkout dirty-state detection.
-- Run-scoped agent process and cancellation control.
-- Private diagnostic artefacts, credential redaction and security documentation.
+- Introduced Codex support for preparation and browser-driven application execution.
+- Expanded public ATS discovery with posting freshness tracking, geographic filtering and canonical vacancy deduplication.
+- Introduced persistent agent learning, grouped knowledge resolution and scoped recruitment account hints.
+- Integrated optional Simplify Copilot and read-only recruitment mailbox services.
+- Introduced persistent execution telemetry, normalized token usage and quota exhaustion handling.
+- Introduced strict nested Pydantic configuration validation.
+- Added configurable browser dimensions and the `pilot` CLI alias.
+- Enabled automated cross-version testing on Python 3.11–3.13.
+- Introduced Git source provenance for installed distributions and local checkout dirty-state detection.
+- Encapsulated agent process management and cancellation logic in a run-scoped control object.
+- Enhanced sensitive artefact handling, credential redaction and security documentation.
 
 ### Changed
 
-- Renamed the distribution to `applypilot-laboratoire`; retained the `applypilot` import namespace.
+- Restructured the package into cohesive functional subsystems with explicit responsibility and dependency boundaries.
+- Decomposed application orchestration, worker coordination, session supervision and backend-specific event processing.
+- Replaced global dashboard and browser process state with run-scoped instances.
+- Separated vacancy scoring from application document preparation.
+- Consolidated shared networking, process management and LLM response parsing infrastructure.
+- Reorganized configuration schemas, loaders and packaged YAML resources while preserving runtime configuration paths.
+- Renamed the distribution to `applypilot-laboratoire` while retaining the `applypilot` import namespace.
 - Resolved version information from installed package metadata.
-- Removed inherited manual ATS domain detection; preserved historical manual records.
-- Removed obsolete CI and PyPI publication workflows.
-- Reorganized the README, example configuration and development documentation.
+- Reorganized the README, example configurations and development documentation.
 
-## Upstream release history
+### Removed
+
+- Removed inherited manual ATS domain detection while preserving historical application records.
+- Removed obsolete CI and PyPI publication workflows.
+
+
+# Upstream release history
+
+Release notes from the original ApplyPilot project,
+retained for historical reference and provenance.
 
 ## [0.2.0] - 2026-02-17
 

@@ -5,10 +5,7 @@ import stat
 
 import pytest
 
-from applypilot.security import (
-    known_secrets, private_append, private_directory, private_write_text,
-    redact_secrets, redacted_log,
-)
+from applypilot.infrastructure.security import known_secrets, private_append, private_directory, private_write_text, redact_secrets, redacted_log
 
 
 def test_secret_redaction(monkeypatch):

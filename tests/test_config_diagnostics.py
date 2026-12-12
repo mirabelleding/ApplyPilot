@@ -1,15 +1,7 @@
 import pytest
 
-from applypilot.config_validation import (
-    ConfigError,
-    EmployerRegistry,
-    ExecutionSettings,
-    ProfileConfig,
-    SearchConfig,
-    validate_config,
-    validate_sources,
-)
-from applypilot.discovery.results import DiscoveryResult, summarize
+from applypilot.config.schemas import ConfigError, EmployerRegistry, ExecutionSettings, ProfileConfig, SearchConfig, validate_config, validate_sources
+from applypilot.vacancies.discovery.results import DiscoveryResult, summarize
 
 
 def test_config_preserves_dynamic_mappings_without_mutating():

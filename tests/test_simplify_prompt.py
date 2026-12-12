@@ -4,7 +4,7 @@ import dotenv
 import pytest
 
 from applypilot import config
-from applypilot.apply import prompt
+from applypilot.apply.prompt import builder as prompt
 
 
 @pytest.mark.parametrize(
