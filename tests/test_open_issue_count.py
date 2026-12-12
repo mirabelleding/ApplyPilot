@@ -1,5 +1,5 @@
-from applypilot import config
-from applypilot.learning.memory import Memory, count_open_issues
+from applypilot_lab.runtime import config
+from applypilot_lab.automation.learning.memory import Memory, count_open_issues
 
 
 def test_count_open_issues_without_memory(tmp_path, monkeypatch):
@@ -35,7 +35,7 @@ def test_count_open_issues_uses_database_not_markdown(tmp_path, monkeypatch):
 def test_count_open_issues_unavailable_database(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "APP_DIR", tmp_path)
     memory = Memory()
-    memory.root.mkdir(parents=True)
+    memory.database.parent.mkdir(parents=True, exist_ok=True)
     memory.database.write_text("not a database")
 
     assert count_open_issues() is None

@@ -1,8 +1,8 @@
 import sqlite3
 from datetime import datetime, timezone
 
-from applypilot.vacancies.discovery.ats.freshness import fresh_enough, init_board_health, reconcile_snapshot, record_health, timestamp
-from applypilot.vacancies.discovery.locations import location_matches
+from applypilot_lab.vacancies.discovery.ats.freshness import fresh_enough, init_board_health, reconcile_snapshot, record_health, timestamp
+from applypilot_lab.vacancies.discovery.locations import location_matches
 
 
 def test_country_aware_remote():
@@ -46,7 +46,7 @@ def test_provider_timestamps():
 
 def test_snapshot_lifecycle_and_failure(tmp_path):
     conn = sqlite3.connect(tmp_path/'test.db')
-    conn.execute("""CREATE TABLE jobs (url TEXT PRIMARY KEY,title,description,location,site,strategy,discovered_at,
+    conn.execute("""CREATE TABLE jobs (url TEXT PRIMARY KEY,title,description,location,site,strategy,discovered_at,employer TEXT,
         full_description,application_url,detail_scraped_at,ats_provider,ats_board,ats_job_key,posted_at,
         source_updated_at,last_seen_at,last_checked_at,source_content_hash,is_active INTEGER DEFAULT 1,
         ats_missing_count INTEGER DEFAULT 0, closed_at, fit_score, tailored_resume_path)""")

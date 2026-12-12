@@ -3,8 +3,8 @@ import json
 import pytest
 import typer
 
-from applypilot import config
-from applypilot.learning.resolve import _group_issues, resolve_interactively
+from applypilot_lab.runtime import config
+from applypilot_lab.automation.learning.resolve import _group_issues, resolve_interactively
 
 ISSUES = [
     {

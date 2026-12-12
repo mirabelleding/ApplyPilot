@@ -1,10 +1,10 @@
-from applypilot.vacancies.storage import repository
+from applypilot_lab.vacancies.storage import repository
 """Regression tests for dynamic application status reporting."""
 import sqlite3
 
 import pytest
 
-from applypilot.vacancies import canonical, storage as database
+from applypilot_lab.vacancies import canonical, storage as database
 
 
 @pytest.fixture

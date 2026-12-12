@@ -3,9 +3,9 @@ import json
 import pytest
 import typer
 
-from applypilot import config
-from applypilot.learning.memory import Memory
-from applypilot.learning.resolve import _proposal, resolve_interactively
+from applypilot_lab.runtime import config
+from applypilot_lab.automation.learning.memory import Memory
+from applypilot_lab.automation.learning.resolve import _proposal, resolve_interactively
 
 ISSUE = {
     "id": "notice-period",

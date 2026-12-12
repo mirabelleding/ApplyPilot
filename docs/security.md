@@ -28,12 +28,12 @@ version control or shared/cloud-synchronized directories.
 
 | Artefact | Sensitive contents |
 |---|---|
-| `profile.json`, `.env` | Applicant facts, portal credentials, provider credentials |
+| `settings/profile.json`, `settings/.env` | Applicant facts, portal credentials, provider credentials |
 | `resume.*`, `tailored_resumes/`, `cover_letters/` | Personal application documents |
 | `gmail/` | OAuth client credentials and refresh/access tokens |
 | `chrome-workers/`, `apply-workers/` | Browser sessions, cookies, working documents and agent artefacts |
 | `logs/`, `reviews/` | Agent messages, diagnostic prompts, page screenshots and application details |
-| `learning/`, `applypilot.db`, `telemetry.db` | Applicant knowledge, account observations, vacancy and execution history |
+| `learning/`, `db/` | Applicant knowledge, account observations, vacancy and execution history |
 
 ## Diagnostic exports and logs
 

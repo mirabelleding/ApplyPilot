@@ -2,13 +2,13 @@ import ast
 from pathlib import Path
 from unittest.mock import Mock
 
-from applypilot.ai.agents.events.claude import ClaudeParser
-from applypilot.ai.agents.events.codex import CodexParser
-from applypilot.ai.agents.events.models import MessageEvent, QuotaEvent, SubmissionRiskEvent, ToolEvent, UsageEvent
-from applypilot.ai.llm.parsing import extract_document_json, extract_scraping_json
-from applypilot.apply.execution import chrome
-from applypilot.ui.application import ApplicationDashboard
-from applypilot.ai.agents.usage import TokenUsage
+from applypilot_lab.automation.ai.agents.events.claude import ClaudeParser
+from applypilot_lab.automation.ai.agents.events.codex import CodexParser
+from applypilot_lab.automation.ai.agents.events.models import MessageEvent, QuotaEvent, SubmissionRiskEvent, ToolEvent, UsageEvent
+from applypilot_lab.automation.ai.llm.parsing import extract_document_json, extract_scraping_json
+from applypilot_lab.automation.apply.execution import chrome
+from applypilot_lab.interfaces.ui.application import ApplicationDashboard
+from applypilot_lab.automation.ai.agents.usage import TokenUsage
 
 
 def test_codex_started_tool_marks_submission_risk():
@@ -64,7 +64,7 @@ def test_parsing_modes_retain_distinct_recovery_strategies():
 
 
 def test_application_session_is_not_a_monolithic_function():
-    from applypilot.apply.execution import session
+    from applypilot_lab.automation.apply.execution import session
     tree = ast.parse(Path(session.__file__).read_text(encoding="utf-8"))
     run_job = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "run_job")
     assert run_job.end_lineno - run_job.lineno + 1 < 200

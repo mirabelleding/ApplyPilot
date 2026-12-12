@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from applypilot import config
-from applypilot.vacancies import storage as database
-from applypilot.apply.execution import scheduling
-from applypilot.apply import management
+from applypilot_lab.runtime import config
+from applypilot_lab.vacancies import storage as database
+from applypilot_lab.automation.apply.execution import scheduling
+from applypilot_lab.automation.apply import management
 
 
 def test_previously_manual_domain_is_acquired(monkeypatch, tmp_path):

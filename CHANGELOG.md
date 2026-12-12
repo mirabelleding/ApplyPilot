@@ -6,6 +6,8 @@ Git history provides the detailed development record.
 
 ### Added
 
+- Introduced employer exclusions across discovery and canonical work queues, with reversible preferences and explicit employer identity.
+
 - Introduced Codex support for preparation and browser-driven application execution.
 - Expanded public ATS discovery with posting freshness tracking, geographic filtering and canonical vacancy deduplication.
 - Introduced persistent agent learning, grouped knowledge resolution and scoped recruitment account hints.
@@ -20,13 +22,16 @@ Git history provides the detailed development record.
 
 ### Changed
 
-- Restructured the package into cohesive functional subsystems with explicit responsibility and dependency boundaries.
+- Organized runtime settings and SQLite databases into dedicated directories.
+- Created generated resume and cover letter directories only when their respective stages need them.
+
+- Restructured the package into cohesive functional subsystems, grouping automation, interfaces and runtime infrastructure.
 - Decomposed application orchestration, worker coordination, session supervision and backend-specific event processing.
 - Replaced global dashboard and browser process state with run-scoped instances.
 - Separated vacancy scoring from application document preparation.
 - Consolidated shared networking, process management and LLM response parsing infrastructure.
 - Reorganized configuration schemas, loaders and packaged YAML resources while preserving runtime configuration paths.
-- Renamed the distribution to `applypilot-laboratoire` while retaining the `applypilot` import namespace.
+- Renamed the distribution to `applypilot-laboratoire` and the import namespace to `applypilot_lab`; retained the `applypilot` and `pilot` console commands.
 - Resolved version information from installed package metadata.
 - Reorganized the README, example configurations and development documentation.
 

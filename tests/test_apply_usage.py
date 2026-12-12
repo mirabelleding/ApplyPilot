@@ -1,6 +1,6 @@
 import pytest
 
-from applypilot.ai.agents.usage import TokenUsage, is_usage_exhausted, is_usage_exhausted_line, may_have_submitted, normalize_usage
+from applypilot_lab.automation.ai.agents.usage import TokenUsage, is_usage_exhausted, is_usage_exhausted_line, may_have_submitted, normalize_usage
 
 
 def test_codex_usage():
@@ -116,7 +116,7 @@ def test_submission_risk():
 
 
 def test_dashboard_usage_aggregation():
-    from applypilot.ui.application import ApplicationDashboard
+    from applypilot_lab.interfaces.ui.application import ApplicationDashboard
 
     dashboard = ApplicationDashboard()
 
@@ -144,7 +144,7 @@ def test_dashboard_layout():
 
     from rich.console import Console
 
-    from applypilot.ui.application import ApplicationDashboard
+    from applypilot_lab.interfaces.ui.application import ApplicationDashboard
 
     dashboard = ApplicationDashboard()
 

@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from applypilot.apply.execution.scheduling import ats_provider, register_ats_guard
+from applypilot_lab.automation.apply.execution.scheduling import ats_provider, register_ats_guard
 
 
 @pytest.mark.parametrize(("url", "application_url", "expected"), [

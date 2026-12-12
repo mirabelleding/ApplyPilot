@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from applypilot import config
-from applypilot.infrastructure import telemetry
+from applypilot_lab.runtime import config
+from applypilot_lab.runtime.infrastructure import telemetry
 
 RUN_ID = "20261210_192229_183225"
 JOB = {

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from applypilot.apply.execution import control
+from applypilot_lab.automation.apply.execution import control
 
 
 def process(pid, running=True):

@@ -3,8 +3,8 @@ import importlib.util
 import dotenv
 import pytest
 
-from applypilot import config
-from applypilot.apply.prompt import builder as prompt
+from applypilot_lab.runtime import config
+from applypilot_lab.automation.apply.prompt import builder as prompt
 
 
 @pytest.mark.parametrize(
@@ -49,7 +49,8 @@ def test_simplify_configuration_from_dotenv(monkeypatch, tmp_path):
     monkeypatch.setenv("APPLYPILOT_DIR", str(tmp_path))
     monkeypatch.delenv("APPLYPILOT_SIMPLIFY_ENABLED", raising=False)
     monkeypatch.setenv("APPLYPILOT_TAILOR_RESUME", "true")
-    (tmp_path / ".env").write_text(
+    (tmp_path / "settings").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "settings" / ".env").write_text(
         "APPLYPILOT_SIMPLIFY_ENABLED=true\n",
         encoding="utf-8",
     )

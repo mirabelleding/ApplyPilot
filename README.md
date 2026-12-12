@@ -66,8 +66,8 @@ applypilot doctor
 ```
 
 Both `pilot` and `applypilot` invoke the same CLI and can be used interchangeably.
-The upstream and Laboratoire distributions share an import namespace and CLI
-commands; install only one of them in a given environment.
+The upstream and Laboratoire distributions use distinct Python namespaces
+but share CLI commands; install them in separate environments.
 
 ## Overview
 
@@ -279,10 +279,55 @@ environment configuration.
 *When tailoring is disabled, the original résumé is used for applications.*
 
 ### Packaged Configuration
-- `config/employers.yaml` - Workday employer registry
-- `config/greenhouse.yaml`, `config/lever.yaml`, `config/ashby.yaml` - Public ATS employer registries; optional overrides in `~/.applypilot/`
-- `config/sites.yaml` - Direct career site configurations, blocked sites, base URLs, manual ATS domains
-- `config/searches.default.yaml` - Default search configuration and initialization template
+- `runtime/config/resources/employers.yaml` - Workday employer registry
+- `runtime/config/resources/greenhouse.yaml`, `runtime/config/resources/lever.yaml`, `runtime/config/resources/ashby.yaml` - Public ATS employer registries; optional overrides in `~/.applypilot/settings/`
+- `runtime/config/resources/sites.yaml` - Direct career site configurations, blocked sites, base URLs, manual ATS domains
+- [`searches.default.yaml`](src/applypilot_lab/runtime/config/resources/searches.default.yaml) - Default search configuration, complete example and initialization template
+
+### Employer Exclusions
+
+In `~/.applypilot/settings/searches.yaml`, configure hiring employers to skip:
+
+```yaml
+exclude_employers:
+  - Example Company
+  - ExampleCo  # Explicit alias, if needed
+```
+
+Matching is case-insensitive with whitespace, punctuation and common corporate
+suffix normalization. It is not substring matching. Corporate ATS boards are
+skipped before fetching; aggregator and SmartExtract results are filtered when
+an employer is known. A separate employer column preserves identity without
+confusing job boards with employers. Enrichment can resolve employer identity
+from structured JobPosting metadata. Canonical aliases are checked when selecting
+pending work or claiming applications, including targeted applications. Previously
+stored rows and application history are retained. Removing a name restores
+eligibility subject to all other filters and statuses. Legacy aggregator rows
+without reliable employer metadata cannot be deterministically excluded until
+rediscovery or enrichment resolves the name; an explicit conflict encountered
+on a live posting is held for review rather than submitting an application.
+
+### Runtime Layout
+
+```text
+~/.applypilot/
+  settings/       # .env, profile.json, searches.yaml, resume files, ATS overrides
+  db/             # applypilot.db, telemetry.db, memory.db, database backups
+  learning/       # human-editable knowledge and generated Markdown views
+  logs/
+  reviews/
+  apply-workers/
+  chrome-workers/
+  gmail/
+  tailored_resumes/  # only created when tailoring produces work
+  cover_letters/     # only created when cover generation produces work
+  dashboard.html
+```
+
+The settings and database directories are the canonical runtime locations.
+Generated document directories are created only as needed.
+Set `APPLYPILOT_DIR` to a separate data directory if using both Laboratoire
+and upstream ApplyPilot.
 
 
 ## CLI Reference
@@ -526,7 +571,7 @@ Learning data is stored under `~/.applypilot/learning/`.
 | `KNOWLEDGE.md` | Human-confirmed applicant knowledge supplementing `profile.json` |
 | `MEMORY.md` | Learned operational lessons and registered recruitment accounts |
 | `OPEN_ISSUES.md` | Unresolved knowledge gaps, instruction ambiguities, and technical limitations |
-| `memory.db` | Persistent SQLite storage for reflections, lessons, accounts, and issues |
+| `db/memory.db` | Persistent SQLite storage for reflections, lessons, accounts, and issues |
 
 ### Agent Reflection
 
@@ -572,7 +617,7 @@ ApplyPilot maintains persistent execution telemetry independently of
 application state, enabling historical analysis of application outcomes,
 computational expenditure, and execution efficiency.
 
-Telemetry is stored in `~/.applypilot/telemetry.db`.
+Telemetry is stored in `~/.applypilot/db/telemetry.db`.
 
 | Table / View | Description |
 |---|---|
@@ -698,7 +743,7 @@ contact email remains separately configured under `personal.email`.
 Run the following command to initiate OAuth authorization:
 
 ```bash
-python -m applypilot.integrations.gmail
+python -m applypilot_lab.automation.integrations.gmail
 ```
 
 Authorize the dedicated Gmail account in the browser.
@@ -734,7 +779,7 @@ The same Gmail MCP module also supports a user-supervised correspondence
 mode with read-only email search and message-body retrieval:
 
 ```bash
-python -m applypilot.integrations.gmail_mcp --correspondence
+python -m applypilot_lab.automation.integrations.gmail_mcp --correspondence
 ```
 
 Use this mode only with a supervised MCP client. Application workers retain

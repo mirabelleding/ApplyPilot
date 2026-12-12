@@ -1,6 +1,6 @@
 # Shared agent learning
 
-All workers share `~/.applypilot/learning/memory.db`. The database persists
+All workers share `~/.applypilot/db/memory.db`. The database persists
 execution reflections, operational lessons, account observations and open issues.
 
 - `MEMORY.md`: generated view of operational lessons and registered accounts.

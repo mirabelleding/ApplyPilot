@@ -1,7 +1,7 @@
 import pytest
 
-from applypilot.config.schemas import ConfigError, EmployerRegistry, ExecutionSettings, ProfileConfig, SearchConfig, validate_config, validate_sources
-from applypilot.vacancies.discovery.results import DiscoveryResult, summarize
+from applypilot_lab.runtime.config.schemas import ConfigError, EmployerRegistry, ExecutionSettings, ProfileConfig, SearchConfig, validate_config, validate_sources
+from applypilot_lab.vacancies.discovery.results import DiscoveryResult, summarize
 
 
 def test_config_preserves_dynamic_mappings_without_mutating():
@@ -53,7 +53,7 @@ def test_packaged_configs_validate():
 
     import yaml
 
-    from applypilot import config
+    from applypilot_lab.runtime import config
 
     root = Path(__file__).resolve().parents[1]
     profile = json.loads((root / "examples/profile.example.json").read_text(encoding="utf-8"))

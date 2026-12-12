@@ -1,0 +1,191 @@
+"""Stages."""
+from __future__ import annotations
+
+import logging
+import time
+from rich.console import Console
+
+log = logging.getLogger(__name__)
+console = Console()
+
+
+STAGE_ORDER = ("discover", "enrich", "score", "tailor", "cover", "pdf")
+
+
+STAGE_META: dict[str, dict] = {
+    "discover": {"desc": "Job discovery (JobSpy + Workday + smart extract)"},
+    "enrich":   {"desc": "Detail enrichment (full descriptions + apply URLs)"},
+    "score":    {"desc": "LLM scoring (fit 1-10)"},
+    "tailor":   {"desc": "Resume tailoring (LLM + validation)"},
+    "cover":    {"desc": "Cover letter generation"},
+    "pdf":      {"desc": "PDF conversion (tailored resumes + cover letters)"},
+}
+
+
+_UPSTREAM: dict[str, str | None] = {
+    "discover": None,
+    "enrich":   "discover",
+    "score":    "enrich",
+    "tailor":   "score",
+    "cover":    "tailor",
+    "pdf":      "cover",
+}
+
+
+def _run_discover(workers: int = 1, sources: list[str] | None = None) -> dict:
+    """Execute selected discovery providers and report their real outcomes."""
+    from importlib import import_module
+
+    from applypilot_lab.runtime.config import load_search_config
+    from applypilot_lab.runtime.config.schemas import validate_sources
+    from applypilot_lab.vacancies.discovery.results import DiscoveryResult, summarize
+    from applypilot_lab.interfaces.ui.discovery import render_summary
+
+    search = load_search_config()
+    selected = validate_sources(sources)
+    runners = {
+        "jobspy": "run_discovery",
+        "workday": "run_workday_discovery",
+        "greenhouse": "run_greenhouse_discovery",
+        "lever": "run_lever_discovery",
+        "ashby": "run_ashby_discovery",
+        "smartextract": "run_smart_extract",
+    }
+    results = []
+
+    for source in selected:
+        if (
+            source in ("greenhouse", "lever", "ashby")
+            and source not in search.get(
+                "ats_sources",
+                ["greenhouse", "lever", "ashby"],
+            )
+        ):
+            results.append(DiscoveryResult(source, status="skipped"))
+            continue
+        console.print(f"  [cyan]{source} discovery...[/cyan]")
+        t0 = time.monotonic()
+        try:
+            runner = getattr(
+                import_module(
+                    f"applypilot_lab.vacancies.discovery.ats.{source}"
+                    if source in {"greenhouse", "lever", "ashby"}
+                    else f"applypilot_lab.vacancies.discovery.{source}"
+                ),
+                runners[source],
+            )
+            result = runner() if source == "jobspy" else runner(workers=workers)
+            results.append(DiscoveryResult.from_provider(
+                source, result,
+                time.monotonic() - t0,
+            ))
+        except Exception:
+            log.exception("%s discovery failed", source)
+            results.append(DiscoveryResult(
+                source,
+                errors=1,
+                attempted=1,
+                status="failed",
+                elapsed=time.monotonic() - t0,
+            ))
+    render_summary(console, results)
+
+    return summarize(results)
+
+
+def _run_enrich(workers: int = 1) -> dict:
+    """Stage: Detail enrichment — scrape full descriptions and apply URLs."""
+    try:
+        from applypilot_lab.vacancies.enrichment.crawler import run_enrichment
+        run_enrichment(workers=workers)
+
+        return {"status": "ok"}
+    except Exception as e:
+        log.error("Enrichment failed: %s", e)
+
+        return {"status": f"error: {e}"}
+
+
+def _run_score(attempted: set[str] | None = None) -> dict:
+    """Stage: LLM scoring — persist successful scores only."""
+    try:
+        from applypilot_lab.vacancies.scoring import run_scoring
+        result = run_scoring(attempted=attempted)
+
+        return {"status": "partial" if result["errors"] else "ok", **result}
+    except Exception as e:
+        log.error("Scoring failed: %s", e)
+
+        return {"status": f"error: {e}"}
+
+
+def _run_tailor(min_score: int = 7, validation_mode: str = "normal") -> dict:
+    """Stage: Resume tailoring — generate tailored resumes for high-fit jobs."""
+    try:
+        from applypilot_lab.documents.tailoring import run_tailoring
+        run_tailoring(min_score=min_score, validation_mode=validation_mode)
+
+        return {"status": "ok"}
+    except Exception as e:
+        log.error("Tailoring failed: %s", e)
+
+        return {"status": f"error: {e}"}
+
+
+def _run_cover(min_score: int = 7, validation_mode: str = "normal") -> dict:
+    """Stage: Cover letter generation."""
+    try:
+        from applypilot_lab.documents.cover_letter import run_cover_letters
+        run_cover_letters(min_score=min_score, validation_mode=validation_mode)
+
+        return {"status": "ok"}
+    except Exception as e:
+        log.error("Cover letter generation failed: %s", e)
+
+        return {"status": f"error: {e}"}
+
+
+def _run_pdf() -> dict:
+    """Stage: PDF conversion — convert tailored resumes and cover letters to PDF."""
+    try:
+        from applypilot_lab.documents.pdf import batch_convert
+        batch_convert()
+
+        return {"status": "ok"}
+    except Exception as e:
+        log.error("PDF conversion failed: %s", e)
+
+        return {"status": f"error: {e}"}
+
+
+_STAGE_RUNNERS: dict[str, callable] = {
+    "discover": _run_discover,
+    "enrich":   _run_enrich,
+    "score":    _run_score,
+    "tailor":   _run_tailor,
+    "cover":    _run_cover,
+    "pdf":      _run_pdf,
+}
+
+
+def _resolve_stages(stage_names: list[str]) -> list[str]:
+    """Resolve 'all' and validate/order stage names."""
+
+    if "all" in stage_names:
+        return list(STAGE_ORDER)
+
+    resolved = []
+
+    for name in stage_names:
+        if name not in STAGE_META:
+            console.print(
+                f"[red]Unknown stage:[/red] '{name}'. "
+                f"Available: {', '.join(STAGE_ORDER)}, all"
+            )
+            raise SystemExit(1)
+
+        if name not in resolved:
+            resolved.append(name)
+
+    # Maintain canonical order
+    return [s for s in STAGE_ORDER if s in resolved]
