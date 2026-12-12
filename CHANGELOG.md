@@ -6,6 +6,9 @@ Git history provides the detailed development record.
 
 ### Added
 
+- Introduced run-scoped persistent diagnostics and early worker logs; prevented
+  concurrent application runners within the same runtime directory.
+
 - Introduced a human-authored narrative screening answer bank and retrieval-augmented screening with verbatim answer reuse rather than generative synthesis.
 - Integrated local BGE semantic embeddings through FastEmbed/ONNX Runtime, persistent SQLite vector caching, exact cosine similarity ranking and lexical fallback, exposed through a read-only screening MCP tool for Claude and Codex.
 - Introduced employer exclusions across discovery and canonical work queues, with reversible preferences and explicit employer identity.

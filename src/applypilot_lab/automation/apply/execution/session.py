@@ -395,6 +395,7 @@ def _execution_error(e, stream, control, prompt_dispatched, start, timed_out, wo
         return result, duration_ms
 
     if timed_out.is_set() or isinstance(e, subprocess.TimeoutExpired):
+        logger.warning("Agent execution timeout", extra={"worker_id": worker_id})
         dashboard.add_event(f"[W{worker_id}] Execution timeout")
 
         dashboard.update_state(
@@ -411,6 +412,10 @@ def _execution_error(e, stream, control, prompt_dispatched, start, timed_out, wo
         return "needs_review:execution_timeout", duration_ms
 
     safe_error = redact_secrets(str(e), secrets)
+    logger.error(
+        "Agent execution failed: %s: %s", type(e).__name__, safe_error,
+        extra={"worker_id": worker_id},
+    )
     dashboard.add_event(f"[W{worker_id}] ERROR: {safe_error[:40]}")
 
     dashboard.update_state(

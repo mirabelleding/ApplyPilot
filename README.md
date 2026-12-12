@@ -446,6 +446,12 @@ sessions.
 #### Execution Diagnostics
 
 - Timestamped execution logs are stored under `~/.applypilot/logs/`.
+- `pipeline.log` records run-level diagnostics even when the queue is empty;
+  `worker-N.log` is initialized before job acquisition and includes worker
+  lifecycle events and agent transcripts. `chrome-N.log` captures browser output.
+- Application runs acquire an advisory lock scoped to their runtime directory.
+  A second runner is rejected before creating a run directory; the lock is
+  released on process exit. Do not delete `.apply.lock` while a run is active.
 - Final application review screenshots can be archived under `~/.applypilot/reviews/` using `--save-page`.
 - Terminal logging is enabled explicitly with `--show-log`.
 

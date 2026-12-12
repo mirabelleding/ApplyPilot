@@ -67,6 +67,10 @@ def worker_loop(
         if browser_manager is not None
         else BrowserManager()
     )
+    worker_log = logging.LoggerAdapter(
+        logger, {"worker_id": worker_id},
+    )
+    worker_log.info("Worker started")
     applied = 0
     failed = 0
     jobs_done = 0
@@ -86,15 +90,20 @@ def worker_loop(
             actions=0,
         )
 
-        job = acquire_job(
-            target_url=target_url,
-            min_score=min_score,
-            worker_id=worker_id,
-            dry_run=dry_run,
-        )
+        try:
+            job = acquire_job(
+                target_url=target_url,
+                min_score=min_score,
+                worker_id=worker_id,
+                dry_run=dry_run,
+            )
+        except Exception:
+            worker_log.exception("Vacancy acquisition failed")
+            raise
 
         if not job:
             if not continuous:
+                worker_log.info("Queue empty; worker finished")
                 dashboard.add_event(f"[W{worker_id}] Queue empty")
                 dashboard.update_state(
                     worker_id,
@@ -103,6 +112,9 @@ def worker_loop(
                 )
                 break
             empty_polls += 1
+
+            if empty_polls == 1:
+                worker_log.info("Queue empty; polling for vacancies")
             dashboard.update_state(
                 worker_id,
                 status="idle",
@@ -125,6 +137,7 @@ def worker_loop(
             release_quota_job(job)
             break
 
+        worker_log.info("Vacancy acquired; initializing attempt")
         attempt_start = time.monotonic()
         attempt_id = telemetry.start_attempt(
             telemetry_run_id, worker_id, job,
@@ -133,6 +146,7 @@ def worker_loop(
         chrome_proc = None
 
         try:
+            worker_log.info("Launching Chrome")
             dashboard.add_event(f"[W{worker_id}] Launching Chrome...")
             chrome_proc = browser_manager.launch_chrome(
                 worker_id,
@@ -141,6 +155,7 @@ def worker_loop(
                 log_dir=log_dir,
             )
 
+            worker_log.info("Preparing and starting agent session")
             result, duration_ms = run_job(
                 job,
                 port=port,
@@ -259,10 +274,7 @@ def worker_loop(
 
             release_lock(job["url"])
 
-            logger.exception(
-                "Worker %d browser startup failed",
-                worker_id,
-            )
+            worker_log.exception("Worker %d browser startup failed", worker_id)
 
             dashboard.add_event(
                 f"[W{worker_id}] Browser startup failed",
@@ -280,7 +292,7 @@ def worker_loop(
             if result == "interrupted":
                 result = "failed:launcher_error"
 
-            logger.exception("Worker %d launcher error", worker_id)
+            worker_log.exception("Worker %d launcher error", worker_id)
             dashboard.add_event(
                 f"[W{worker_id}] Launcher error: {str(e)[:40]}",
             )
@@ -295,6 +307,7 @@ def worker_loop(
             )
 
         finally:
+            worker_log.info("Attempt ended: %s", result)
             status, _, reason = result.partition(":")
 
             if status not in {

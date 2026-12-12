@@ -3,6 +3,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from pathlib import Path
 
 from rich import get_console
 from rich.live import Live
@@ -14,6 +15,12 @@ from applypilot_lab.interfaces.ui.application import ApplicationDashboard
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.infrastructure import telemetry
 from applypilot_lab.runtime.infrastructure.security import private_directory
+from applypilot_lab.automation.apply.execution.lifecycle import (
+    RunAlreadyActiveError,
+    application_run_lock,
+    initialize_worker_logs,
+    run_logging,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,16 +54,56 @@ def main(
         limit: Maximum application attempts. None means unlimited.
         continuous: Whether to continue polling when the queue is empty.
     """
+
+    config.ensure_dirs()
+
+    try:
+        with application_run_lock(config.APP_DIR):
+            run_log_dir = config.LOG_DIR / datetime.now().strftime(
+                "%Y%m%d_%H%M%S_%f"
+            )
+            private_directory(run_log_dir, exist_ok=False)
+
+            with run_logging(run_log_dir):
+                _run(
+                    run_log_dir,
+                    limit=limit,
+                    target_url=target_url,
+                    min_score=min_score,
+                    headless=headless,
+                    model=model,
+                    dry_run=dry_run,
+                    continuous=continuous,
+                    poll_interval=poll_interval,
+                    workers=workers,
+                    save_page=save_page,
+                    agent=agent,
+                )
+
+    except RunAlreadyActiveError as exc:
+        raise SystemExit(str(exc)) from None
+
+
+def _run(
+    run_log_dir: Path,
+    *,
+    limit: int | None,
+    target_url: str | None,
+    min_score: int,
+    headless: bool,
+    model: str,
+    dry_run: bool,
+    continuous: bool,
+    poll_interval: int,
+    workers: int,
+    save_page: bool,
+    agent: str | None,
+) -> None:
     control = RunControl(poll_interval=poll_interval)
     dashboard = ApplicationDashboard(model=model)
     browser_manager = BrowserManager()
 
-    config.ensure_dirs()
 
-    run_log_dir = config.LOG_DIR / datetime.now().strftime(
-        "%Y%m%d_%H%M%S_%f"
-    )
-    private_directory(run_log_dir, exist_ok=False)
 
     console = get_console()
 
@@ -67,6 +114,8 @@ def main(
             raise ValueError("limit must be positive")
         workers = min(workers, limit)
 
+    initialize_worker_logs(run_log_dir, workers)
+    logger.info("Starting %d worker(s); mode=%s", workers, mode_label)
     dashboard.reset_dashboard(model=model)
 
     # Initialize dashboard for all workers
@@ -191,6 +240,8 @@ def main(
 
             live.refresh()
 
+        logger.info("Run totals: %d applied, %d failed",
+                    total_applied, total_failed)
         totals = dashboard.get_totals()
         cost = f" (${totals['cost']:.3f})" if totals["cost"] else ""
         console.print(
@@ -209,5 +260,7 @@ def main(
 
     finally:
         control.request_stop()
-        telemetry.finish_run(run_id)
-        browser_manager.kill_all_chrome()
+        try:
+            telemetry.finish_run(run_id)
+        finally:
+            browser_manager.kill_all_chrome()
