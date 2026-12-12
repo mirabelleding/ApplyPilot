@@ -1,14 +1,38 @@
 # Shared agent learning
 
 All workers share `~/.applypilot/db/memory.db`. The database persists
-execution reflections, operational lessons, account observations and open issues.
+execution reflections, operational lessons, account observations, open issues
+and a rebuildable screening-answer index.
 
-- `MEMORY.md`: generated view of operational lessons and registered accounts.
-- `OPEN_ISSUES.md`: generated backlog. Check a resolved item to acknowledge it;
-  deleting the file does not close issues.
-- `KNOWLEDGE.md`: human-confirmed applicant facts, editable as Markdown and
-  included in subsequent application prompts. Existing `profile.json` screening
-  answers remain supported and take precedence over conflicting Markdown facts.
+## Knowledge architecture
+
+The human-maintained files and generated views reside in `~/.applypilot/learning/`.
+Their authority and intended use are deliberately distinct:
+
+| File | Authority and purpose |
+|---|---|
+| `KNOWLEDGE.md` | Human-confirmed facts and preferences; included in application prompts |
+| `EXPERIENCE_ANSWERS.md` | Human-authored narrative question-answer pairs; retrieved on demand, not rewritten |
+| `MEMORY.md` | Generated, advisory operational lessons and recruitment account observations |
+| `OPEN_ISSUES.md` | Generated backlog; check an item to acknowledge resolution |
+
+Structured `profile.json` values take precedence over conflicting Markdown
+facts. Operational memory does not establish applicant facts or permissions.
+Deleting `OPEN_ISSUES.md` does not close issues. The SQLite database remains the
+persistent record of the issue lifecycle and advisory observations.
+
+## Retrieval-augmented screening
+
+The answer bank is a separate source of authority for authored narrative
+responses, rather than another collection of summarized applicant facts.
+Application agents retrieve semantically relevant reference questions through
+a read-only screening MCP tool and are instructed to reuse compatible answers
+verbatim. Mandatory unmatched narrative questions are recorded for human
+resolution rather than answered through generative synthesis.
+
+See [Retrieval-augmented screening](screening-retrieval.md) for the Markdown
+schema, pretrained embedding model, mathematical formulation, persistent
+index, fallback behaviour and design rationale.
 
 ## Resolve applicant knowledge
 
@@ -16,23 +40,43 @@ execution reflections, operational lessons, account observations and open issues
 applypilot --agent-resolve
 ```
 
-Answer the outstanding applicant-knowledge questions in natural language.
-Use `/skip`, `/back`, `/done` or `/quit` during the initial questions. The
-configured Codex or Claude backend prepares a consolidated Markdown proposal,
-asks focused follow-ups when necessary, and displays a diff and proposed issue
-closures. Approve explicitly to save; cancellation leaves knowledge unchanged.
+The applicant selects and groups outstanding issue numbers manually. Enter a
+single number or a comma-separated group (e.g. `1,3`), supply a topic and
+reference question, and author the answer. Choose the storage destination:
+
+| Selection | Behaviour |
+|---|---|
+| `1` — Reusable screening answer | Append the original question and answer to `EXPERIENCE_ANSWERS.md` |
+| `2` — Factual knowledge | Append a human-confirmed clarification to `KNOWLEDGE.md` |
+
+Use `/editor` at the answer prompt for multiline responses; the resolver uses
+`VISUAL` or `EDITOR` (falling back to `vi` or `notepad`). At group selection,
+`/back` undoes the previous staged group, `/skip` skips the next available
+issue, `/done` proceeds to review and `/quit` cancels. A selected group may also
+be skipped at the answer or storage prompt.
+
+For factual clarifications, the resolver offers an optional editor step to
+replace superseded or conflicting facts. No LLM groups questions, rewrites
+answers, asks follow-ups or determines issue closure. Review the proposed
+Markdown diffs and selected issue closures before confirming that every
+selected issue has been addressed. Cancellation before confirmation leaves the
+answer and knowledge sources unchanged. Duplicate reference questions with a
+different answer require explicit editing of the bank; they are not silently
+overwritten. The screening index refreshes on the next retrieval.
+
 Technical and instruction issues remain available for manual resolution:
 
 ```sh
 applypilot --agent-open-issues
 ```
 
-The resolver sends existing applicant knowledge, structured screening answers,
-issue descriptions and your responses to the configured agent backend, but not
-portal credentials. Do not enter credentials or other secrets in the answers.
-Stop application workers before running the resolver or editing knowledge
-manually. The resolver also checks that its knowledge snapshot has not changed.
-The legacy screening-question migration issue remains a manual review item.
+The resolution command no longer sends knowledge, issue descriptions or
+responses to a configured LLM backend. Do not store credentials or other
+secrets in either knowledge source; retrieved candidates may be sent to the
+application agent. Stop application workers before running the resolver or
+editing knowledge manually. Both source snapshots are checked before saving,
+and changed issues remain unresolved. The legacy screening-question migration
+issue remains a manual review item.
 
 ## Account registry
 

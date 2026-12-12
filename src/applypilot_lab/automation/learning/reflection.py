@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from applypilot_lab.automation.learning.accounts import EVENTS, canonical_portal
+from applypilot_lab.automation.learning.account_registry import EVENTS, canonical_portal
 
 MARKER = re.compile(r"^REFLECTION:[ \t]*(.+)$", re.MULTILINE)
 ISSUE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -22,6 +22,12 @@ REFLECTION: {"conclusion":"...","lessons":[{"category":"form_validation","observ
 
 - Report knowledge gaps only after applying ANSWERING STRATEGY, preserving
   the relevant qualifiers and distinguishing unknown facts from wording.
+  Missing authored narrative answers are reusable applicant_knowledge
+  issues; describe the answer topic and required qualifiers. Do not ask
+  the applicant to identify employer-specific office locations, page
+  options or application state. Report these under instructions or
+  technical when genuinely blocking. Never record a vague knowledge gap
+  when the actual issue is a missing document or technical limitation.
 - Record account events independently of the application outcome, including
   dry runs if real registration or login occurred. Only record events observed
   for the configured portal email: registered (creation confirmed),

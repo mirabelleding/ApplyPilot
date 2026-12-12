@@ -6,6 +6,8 @@ Git history provides the detailed development record.
 
 ### Added
 
+- Introduced a human-authored narrative screening answer bank and retrieval-augmented screening with verbatim answer reuse rather than generative synthesis.
+- Integrated local BGE semantic embeddings through FastEmbed/ONNX Runtime, persistent SQLite vector caching, exact cosine similarity ranking and lexical fallback, exposed through a read-only screening MCP tool for Claude and Codex.
 - Introduced employer exclusions across discovery and canonical work queues, with reversible preferences and explicit employer identity.
 
 - Introduced Codex support for preparation and browser-driven application execution.
@@ -22,6 +24,8 @@ Git history provides the detailed development record.
 
 ### Changed
 
+- Replaced LLM-driven knowledge consolidation and issue grouping with human-controlled grouping, direct narrative answer persistence, targeted factual clarifications and explicit issue closure.
+- Documented the limitations of LLM-generated résumé quality and the design rationale for retrieval-augmented screening.
 - Organized runtime settings and SQLite databases into dedicated directories.
 - Created generated resume and cover letter directories only when their respective stages need them.
 

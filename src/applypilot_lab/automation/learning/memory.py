@@ -12,8 +12,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from applypilot_lab.runtime import config
-from applypilot_lab.automation.learning.accounts import SCHEMA as ACCOUNTS_SCHEMA
-from applypilot_lab.automation.learning.accounts import known_accounts, record_accounts
+from applypilot_lab.automation.learning.account_registry import SCHEMA as ACCOUNTS_SCHEMA
+from applypilot_lab.automation.learning.account_registry import known_accounts, record_accounts
 from applypilot_lab.automation.learning.reflection import clean_text, normalize, parse_reflection
 
 logger = logging.getLogger(__name__)
@@ -80,6 +80,7 @@ class Memory:
         self.open_issues = self.root / "OPEN_ISSUES.md"
         self.memory = self.root / "MEMORY.md"
         self.knowledge = self.root / "KNOWLEDGE.md"
+        self.screening_answers = self.root / "EXPERIENCE_ANSWERS.md"
 
     @contextmanager
     def _transaction(self):
@@ -181,6 +182,13 @@ class Memory:
         except FileNotFoundError:
             return "# Applicant Knowledge\n"
 
+    def read_screening_answers(self) -> str:
+        from applypilot_lab.automation.learning.semantic_retrieval.corpus import HEADER
+        try:
+            return self.screening_answers.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return HEADER
+
     def resolution_snapshot(self, profile: dict) -> tuple[str, list[dict]]:
         with self._transaction() as connection:
             self._read_checked(connection)
@@ -198,8 +206,15 @@ class Memory:
         return knowledge, issues
 
     def commit_resolution(self, profile: dict, original: str, updated: str,
-                          snapshot: list[dict], resolved: list[str]) -> int:
-        """Save approved facts first, then close only unchanged applicant issues."""
+                          snapshot: list[dict], resolved: list[str], *,
+                          answer_snapshot: str | None = None,
+                          updated_answers: str | None = None) -> int:
+        """Save human-approved sources, then close only unchanged applicant issues."""
+        if (answer_snapshot is None) != (updated_answers is None):
+            raise ValueError("Both answer-bank snapshots are required")
+        if updated_answers is not None:
+            from applypilot_lab.automation.learning.semantic_retrieval.corpus import parse_answers
+            parse_answers(updated_answers)
         expected = {
             item["id"]: item
             for item in snapshot
@@ -215,6 +230,8 @@ class Memory:
         with self._transaction() as connection:
             if self.read_knowledge() != original:
                 raise ValueError("Knowledge changed during review; retry")
+            if answer_snapshot is not None and self.read_screening_answers() != answer_snapshot:
+                raise ValueError("Answer bank changed during review; retry")
 
             self._read_checked(connection)
             current = {item["id"]: item for item in self._issues(connection)}
@@ -223,7 +240,10 @@ class Memory:
                 for identity in resolved
                 if current.get(identity) == expected[identity]
             ]
-            _atomic_write(self.knowledge, updated)
+            if updated != original:
+                _atomic_write(self.knowledge, updated)
+            if updated_answers is not None and updated_answers != answer_snapshot:
+                _atomic_write(self.screening_answers, updated_answers)
             connection.executemany(
                 "UPDATE issues SET resolved=1 WHERE id=?",
                 ((i,) for i in eligible),
@@ -384,7 +404,7 @@ class Memory:
         ):
             reflection["issues"].append({
                 "id": "unreported-screening-knowledge",
-                "category": "applicant_knowledge",
+                "category": "instructions",
                 "title": "Unidentified screening knowledge gap",
                 "detail": "An attempt reported missing information without explaining the underlying gap.",
             })

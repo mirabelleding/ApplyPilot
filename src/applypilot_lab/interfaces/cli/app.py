@@ -41,7 +41,7 @@ def _open_issues_callback(value: bool) -> None:
 
 def _resolve_callback(value: bool) -> None:
     if value:
-        from applypilot_lab.automation.learning.resolve import resolve_interactively
+        from applypilot_lab.automation.learning.knowledge_resolution import resolve_interactively
 
         config.load_env()
         resolve_interactively()

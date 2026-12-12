@@ -144,6 +144,8 @@ Generates a position-specific résumé by reorganizing existing experience, emph
 
 Applicant-defined `resume_facts` and skill boundaries constrain the tailoring process, preserving factual accuracy without introducing unsupported qualifications or experience.
 
+The quality of generated résumés depends on the capabilities of the configured LLM. Factual constraints and validation mitigate unsupported modifications but do not guarantee the quality, relevance or presentation of generated content.
+
 When résumé tailoring is disabled, the original résumé is retained for application submission.
 
 ### 5. Cover
@@ -602,9 +604,10 @@ Learning data is stored under `~/.applypilot/learning/`.
 | File | Description |
 |---|---|
 | `KNOWLEDGE.md` | Human-confirmed applicant knowledge supplementing `profile.json` |
+| `EXPERIENCE_ANSWERS.md` | Human-authored narrative screening question-answer pairs |
 | `MEMORY.md` | Learned operational lessons and registered recruitment accounts |
 | `OPEN_ISSUES.md` | Unresolved knowledge gaps, instruction ambiguities, and technical limitations |
-| `db/memory.db` | Persistent SQLite storage for reflections, lessons, accounts, and issues |
+| `db/memory.db` | Persistent SQLite storage for reflections, lessons, accounts, issues and the rebuildable screening index |
 
 ### Agent Reflection
 
@@ -627,22 +630,87 @@ applypilot --agent-open-issues
 applypilot --agent-resolve
 ```
 
-Related applicant knowledge gaps are consolidated into generalized questions.
-Responses are provided interactively in natural language.
-
-The configured agent consolidates responses with existing knowledge and
-presents proposed changes for approval. Upon approval, `KNOWLEDGE.md`
-is updated and addressed issues are marked as resolved.
+The applicant selects issue numbers to group related gaps manually, authors
+reference questions, and chooses whether each response belongs in factual
+knowledge or the reusable screening answer bank. Narrative answers are saved
+verbatim; factual clarifications are appended without rewriting unrelated
+knowledge. The applicant can edit proposed facts to replace outdated values.
+No LLM groups, summarizes or decides which issues to close. Proposed changes
+and issue closures are reviewed before saving.
 
 | Input | Behaviour |
 |---|---|
-| `/skip` | Skip the current question |
-| `/back` | Return to the previous question |
+| `/skip` | Leave the selected issue or group unresolved |
+| `/back` | Undo the last staged group from the group-selection prompt |
+| `/editor` | Enter a multiline answer in the configured editor |
 | `/done` | Review proposed changes |
 | `/quit` | Exit without saving |
 
 *`MEMORY.md` and `OPEN_ISSUES.md` are generated views of the underlying
 SQLite database.*
+
+## Semantic Retrieval of Narrative Answers
+
+> **agents shall employ retrieval-augmented screening with verbatim answer reuse, rather than retrieval-augmented text generation.** *(they are not great at it)*
+
+Drawing on representation learning and information retrieval, Laboratoire
+separates semantic matching from narrative composition. Instead of summarizing
+human-authored responses into facts and asking an LLM to regenerate them,
+the application agent retrieves compatible reference questions and reuses the
+original answers verbatim. This preserves the applicant's technical precision,
+qualifications and intended wording while reducing unnecessary generation.
+
+### Corpus Representation
+
+Human-authored narrative responses are maintained in
+`~/.applypilot/learning/EXPERIENCE_ANSWERS.md`. Use level-two category
+headings, level-three topic headings, and a one-line `**Question:**` marker
+followed by the original answer. The SQLite index is refreshed on demand
+when the source changes; deleted entries disappear from retrieval.
+
+```markdown
+## Software Engineering
+
+### Backend development
+
+**Question:** Describe your backend engineering experience.
+
+human-provided first-person narrative answer goes here.
+```
+
+### Neural Embedding and Similarity Search
+
+Install the optional local embedding dependency with `uv sync --all-extras`
+(or include the `screening` extra with your usual extras). The default CPU
+model is `BAAI/bge-small-en-v1.5` via FastEmbed; its files are downloaded on
+first semantic search and cached under `~/.applypilot/screening-models/`.
+FastEmbed runs the pretrained BERT-based encoder locally through ONNX Runtime.
+The default model produces 384-dimensional embeddings of reference questions
+and their category/title context (not answer bodies). Normalized vectors are
+cached in SQLite and ranked by exact cosine similarity; a separate vector
+service is unnecessary at this scale.
+
+Inference is local; no embedding API receives the applicant's text. Set
+`APPLYPILOT_SCREENING_EMBEDDINGS=lexical` in `settings/.env` to disable neural
+inference, or `APPLYPILOT_SCREENING_MODEL` to another supported FastEmbed
+model. If the optional dependency/model is unavailable, search uses lexical
+ranking and reports the fallback. Exact reference matches need no model.
+
+### Agent Integration
+
+Both supported application agents receive a read-only screening MCP tool.
+Agents retrieve candidate answers by question similarity and use a compatible
+answer verbatim instead of generating new prose. Similarity is not proof of
+suitability; unmatched mandatory narrative fields are held for human review.
+Numeric and factual fields continue to use confirmed applicant information.
+The model still selects and enters answers; verbatim entry is a prompt policy,
+not a deterministic browser-fill guarantee.
+
+See [Dense Semantic Retrieval](docs/dense-semantic-retrieval.md)
+for the model architecture, mathematical formulation, indexing
+strategy, design rationale and retrieval evaluation methodology,
+and [Shared Agent Learning](docs/agent-learning.md) for the
+human-controlled resolution workflow.
 
 ## Execution Telemetry
 

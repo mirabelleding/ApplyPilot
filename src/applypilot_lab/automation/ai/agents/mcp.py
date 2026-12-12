@@ -74,6 +74,24 @@ def build_gmail_override_args(mail_context: str = "") -> list[str]:
     ]
 
 
+def build_screening_mcp_config() -> dict:
+    return {
+        "command": sys.executable,
+        "args": ["-m", "applypilot_lab.automation.integrations.screening_mcp"],
+        "env": {"APPLYPILOT_DIR": str(config.APP_DIR.resolve())},
+    }
+
+
+def build_screening_override_args() -> list[str]:
+    server = build_screening_mcp_config()
+    return [
+        "-c", f'mcp_servers.screening.command={json.dumps(server["command"])}',
+        "-c", f'mcp_servers.screening.args={json.dumps(server["args"])}',
+        "-c", f'mcp_servers.screening.env.APPLYPILOT_DIR={json.dumps(server["env"]["APPLYPILOT_DIR"])}',
+        "-c", 'mcp_servers.screening.tools.search_screening_answers.approval_mode="approve"',
+    ]
+
+
 def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
     """Build MCP config dict for a specific CDP port."""
     mcp_config = {
@@ -88,6 +106,8 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
             },
         }
     }
+
+    mcp_config["mcpServers"]["screening"] = build_screening_mcp_config()
 
     if config.SIMPLIFY_ENABLED:
         mcp_config["mcpServers"]["simplify"] = build_simplify_mcp_config(cdp_port)
@@ -109,6 +129,7 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
 def _make_codex_overrides(cdp_port: int, mail_context: str = "") -> list[str]:
     """Build `codex exec -c` overrides for Playwright MCP."""
     args = build_playwright_override_args(cdp_port)
+    args.extend(build_screening_override_args())
 
     if config.SIMPLIFY_ENABLED:
         args.extend(build_simplify_override_args(cdp_port))
