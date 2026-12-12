@@ -5,25 +5,16 @@ in a terminal dashboard using the Rich library.
 """
 
 import logging
-
 import threading
-
 import time
-
 from dataclasses import dataclass, field, replace
-
 from datetime import datetime
-
 from pathlib import Path
 
 from rich.align import Align
-
 from rich.console import Group
-
 from rich.panel import Panel
-
 from rich.table import Table
-
 from rich.text import Text
 
 from applypilot_lab.automation.ai.agents.usage import TokenUsage
@@ -134,7 +125,12 @@ class ApplicationDashboard:
             if self._application_results.get(url) != "applied":
                 self._application_results[url] = status
 
-    def record_usage(self, worker_id: int, usage: TokenUsage, cost: float = 0.0) -> None:
+    def record_usage(
+        self,
+        worker_id: int,
+        usage: TokenUsage,
+        cost: float = 0.0,
+    ) -> None:
         with self._lock:
             state = self._worker_states.get(worker_id)
 
@@ -153,20 +149,50 @@ class ApplicationDashboard:
             self._events.clear()
 
     def render_dashboard(self, *, dry_run: bool = False) -> Table:
-        table = Table(title="ApplyPilot Dashboard", expand=True, show_lines=False)
+        table = Table(
+            title="ApplyPilot Dashboard",
+            expand=True,
+            show_lines=False,
+        )
         table.add_column("W", style="bold", width=3, justify="center")
-        table.add_column("Job", min_width=30, max_width=50, no_wrap=True)
+        table.add_column(
+            "Job",
+            min_width=30,
+            max_width=50,
+            no_wrap=True,
+        )
         table.add_column("Status", width=10, justify="center")
         table.add_column("Time", width=6, justify="right")
-        table.add_column("Last Action", min_width=20, max_width=50, overflow="fold")
+        table.add_column(
+            "Last Action",
+            min_width=20,
+            max_width=50,
+            overflow="fold",
+        )
         table.add_column("Processed", width=9, justify="right")
-        table.add_column("OK", width=4, justify="right", style="green")
-        table.add_column("Fail Att.", width=9, justify="right", style="red")
+        table.add_column(
+            "OK",
+            width=4,
+            justify="right",
+            style="green",
+        )
+        table.add_column(
+            "Fail Att.",
+            width=9,
+            justify="right",
+            style="red",
+        )
 
         with self._lock:
             states = [
-                replace(s, application_results=s.application_results.copy())
-                for s in sorted(self._worker_states.values(), key=lambda s: s.worker_id)
+                replace(
+                    s,
+                    application_results=s.application_results.copy(),
+                )
+                for s in sorted(
+                    self._worker_states.values(),
+                    key=lambda s: s.worker_id,
+                )
             ]
             application_results = self._application_results.copy()
 
@@ -183,7 +209,11 @@ class ApplicationDashboard:
                 style=_STATUS_STYLES.get(s.status, ""),
             )
 
-            job_text = f"{s.job_title[:28]} @ {s.company[:16]}" if s.job_title else ""
+            job_text = (
+                f"{s.job_title[:28]} @ {s.company[:16]}"
+                if s.job_title
+                else ""
+            )
 
             table.add_row(
                 str(s.worker_id),
@@ -192,14 +222,22 @@ class ApplicationDashboard:
                 elapsed,
                 Text(s.last_action),
                 str(len(s.application_results)),
-                str(sum(v == "applied" for v in s.application_results.values())),
+                str(
+                    sum(
+                        v == "applied"
+                        for v in s.application_results.values()
+                    ),
+                ),
                 str(s.jobs_failed),
             )
 
             total_failed += s.jobs_failed
 
         total_apps = len(application_results)
-        total_applied = sum(v == "applied" for v in application_results.values())
+        total_applied = sum(
+            v == "applied"
+            for v in application_results.values()
+        )
 
         table.add_section()
         table.add_row(
@@ -229,8 +267,16 @@ class ApplicationDashboard:
         excluded = sum(v == "excluded" for v in results.values())
 
         eligible = total - excluded
-        success_rate = applied / eligible if eligible and not dry_run else None
-        rate = f"{success_rate:.1%}" if success_rate is not None else "—"
+        success_rate = (
+            applied / eligible
+            if eligible and not dry_run
+            else None
+        )
+        rate = (
+            f"{success_rate:.1%}"
+            if success_rate is not None
+            else "—"
+        )
 
         table = Table(title="Application Summary", expand=False)
         table.add_column("Outcome", min_width=16)
@@ -265,7 +311,11 @@ class ApplicationDashboard:
 
     def render_usage(self) -> Table:
         totals = self.get_totals()
-        table = Table(title="Token Usage", expand=False, show_header=False)
+        table = Table(
+            title="Token Usage",
+            expand=False,
+            show_header=False,
+        )
         table.add_column("Metric", min_width=18)
         table.add_column("Value", min_width=13, justify="right")
         table.add_row("Model", Text(self._model or "—"))
@@ -281,7 +331,11 @@ class ApplicationDashboard:
                 f"{totals[key]:,}" if totals["usage_reports"] else "—",
             )
 
-        rate = f"{totals['cache_hit_rate']:.1%}" if totals["input_tokens"] else "—"
+        rate = (
+            f"{totals['cache_hit_rate']:.1%}"
+            if totals["input_tokens"]
+            else "—"
+        )
         table.add_row("Cache hit rate", rate)
 
         if totals["cost"]:
@@ -321,14 +375,35 @@ class ApplicationDashboard:
             Application totals, reported cost and aggregate token usage.
         """
         with self._lock:
-            applied = sum(s.jobs_applied for s in self._worker_states.values())
-            failed = sum(s.jobs_failed for s in self._worker_states.values())
-            cost = sum(s.total_cost for s in self._worker_states.values())
-            reports = sum(s.usage_reports for s in self._worker_states.values())
+            applied = sum(
+                s.jobs_applied
+                for s in self._worker_states.values()
+            )
+            failed = sum(
+                s.jobs_failed
+                for s in self._worker_states.values()
+            )
+            cost = sum(
+                s.total_cost
+                for s in self._worker_states.values()
+            )
+            reports = sum(
+                s.usage_reports
+                for s in self._worker_states.values()
+            )
             usage = TokenUsage(
-                sum(s.input_tokens for s in self._worker_states.values()),
-                sum(s.cached_input_tokens for s in self._worker_states.values()),
-                sum(s.output_tokens for s in self._worker_states.values()),
+                sum(
+                    s.input_tokens
+                    for s in self._worker_states.values()
+                ),
+                sum(
+                    s.cached_input_tokens
+                    for s in self._worker_states.values()
+                ),
+                sum(
+                    s.output_tokens
+                    for s in self._worker_states.values()
+                ),
             )
 
         return {

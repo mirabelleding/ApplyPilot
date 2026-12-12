@@ -3,25 +3,34 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+
 from rich import get_console
 from rich.live import Live
-from applypilot_lab.runtime import config
-from applypilot_lab.runtime.infrastructure import telemetry
+
 from applypilot_lab.automation.apply.execution.chrome import BrowserManager
 from applypilot_lab.automation.apply.execution.control import RunControl
-from applypilot_lab.interfaces.ui.application import ApplicationDashboard
-from applypilot_lab.runtime.infrastructure.security import private_directory
 from applypilot_lab.automation.apply.execution.worker import worker_loop
+from applypilot_lab.interfaces.ui.application import ApplicationDashboard
+from applypilot_lab.runtime import config
+from applypilot_lab.runtime.infrastructure import telemetry
+from applypilot_lab.runtime.infrastructure.security import private_directory
 
 logger = logging.getLogger(__name__)
 
 
-def main(limit: int | None = None, target_url: str | None = None,
-         min_score: int = 7, headless: bool = False, model: str = "sonnet",
-         dry_run: bool = False, continuous: bool = False,
-         poll_interval: int = 60, workers: int = 1,
-         save_page: bool = False,
-         agent: str | None = None) -> None:
+def main(
+    limit: int | None = None,
+    target_url: str | None = None,
+    min_score: int = 7,
+    headless: bool = False,
+    model: str = "sonnet",
+    dry_run: bool = False,
+    continuous: bool = False,
+    poll_interval: int = 60,
+    workers: int = 1,
+    save_page: bool = False,
+    agent: str | None = None,
+) -> None:
     """Launch the apply pipeline.
 
     Args:
@@ -65,9 +74,13 @@ def main(limit: int | None = None, target_url: str | None = None,
         dashboard.init_worker(i)
 
     worker_label = f"{workers} worker{'s' if workers > 1 else ''}"
-    console.print(f"Launching apply pipeline ({mode_label}, {worker_label}, poll every {control.poll_interval}s)...")
+    console.print(
+        f"Launching apply pipeline ({mode_label}, {worker_label}, poll every {control.poll_interval}s)...",
+    )
     console.print(f"Logs: {run_log_dir}")
-    console.print("[dim]Ctrl+C = skip current job(s) | Ctrl+C x2 = stop[/dim]")
+    console.print(
+        "[dim]Ctrl+C = skip current job(s) | Ctrl+C x2 = stop[/dim]",
+    )
 
     # Double Ctrl+C handler
     _ctrl_c_count = 0
@@ -77,7 +90,9 @@ def main(limit: int | None = None, target_url: str | None = None,
         _ctrl_c_count += 1
 
         if _ctrl_c_count == 1:
-            console.print("\n[yellow]Skipping current job(s)... (Ctrl+C again to STOP)[/yellow]")
+            console.print(
+                "\n[yellow]Skipping current job(s)... (Ctrl+C again to STOP)[/yellow]",
+            )
             control.interrupt_active()
 
         else:
@@ -163,8 +178,10 @@ def main(limit: int | None = None, target_url: str | None = None,
 
                     for future in as_completed(futures):
                         wid = futures[future]
+
                         try:
                             results.append(future.result())
+
                         except Exception:
                             logger.exception("Worker %d crashed", wid)
                             results.append((0, 0))
@@ -176,15 +193,20 @@ def main(limit: int | None = None, target_url: str | None = None,
 
         totals = dashboard.get_totals()
         cost = f" (${totals['cost']:.3f})" if totals["cost"] else ""
-        console.print(f"\n[bold]Done: {total_applied} applied, {total_failed} failed{cost}[/bold]")
+        console.print(
+            f"\n[bold]Done: {total_applied} applied, {total_failed} failed{cost}[/bold]",
+        )
         console.print(f"Logs: {run_log_dir}")
 
         if control.quota_exhausted.is_set():
-            console.print("[bold red]TOKEN EXHAUSTED — application pipeline stopped.[/bold red]")
+            console.print(
+                "[bold red]TOKEN EXHAUSTED — application pipeline stopped.[/bold red]",
+            )
             raise SystemExit(75)
 
     except KeyboardInterrupt:
         pass
+
     finally:
         control.request_stop()
         telemetry.finish_run(run_id)

@@ -11,11 +11,11 @@ import re
 import time
 from datetime import datetime, timezone
 
+from applypilot_lab.automation.ai.llm import get_client
+from applypilot_lab.documents.resume import load_resume_text
 from applypilot_lab.runtime.config import load_search_config
 from applypilot_lab.vacancies.storage.connection import get_connection
 from applypilot_lab.vacancies.storage.repository import get_jobs_by_stage
-from applypilot_lab.automation.ai.llm import get_client
-from applypilot_lab.documents.resume import load_resume_text
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +32,9 @@ def load_scoring_config() -> dict:
         type(w) in (int, float) and math.isfinite(w) and 0 <= w <= 1
         for w in (suitability, desirability)
     ):
-        raise ValueError("Scoring weights must be numbers between 0 and 1.")
+        raise ValueError(
+            "Scoring weights must be numbers between 0 and 1.",
+        )
 
     if not math.isclose(suitability + desirability, 1.0):
         raise ValueError("Scoring weights must sum to 1.0.")
@@ -43,14 +45,15 @@ def load_scoring_config() -> dict:
         raise ValueError("Candidate preferences must be a string.")
 
     if desirability > 0 and not preferences.strip():
-        raise ValueError("Candidate preferences are required for weighted desirability scoring.")
+        raise ValueError(
+            "Candidate preferences are required for weighted desirability scoring.",
+        )
 
     return {
         "suitability": suitability,
         "desirability": desirability,
         "candidate_preferences": preferences,
     }
-
 
 
 SCORE_PROMPT = """You are a bidirectional job-fit evaluator.
@@ -206,14 +209,25 @@ def score_job(
         return _parse_score_response(response, scoring)
 
     except Exception as e:
-        log.error("Error scoring job '%s': %s", job.get("title", "?"), e)
+        log.error(
+            "Error scoring job '%s': %s",
+            job.get("title", "?"),
+            e,
+        )
 
         return None
 
 
-def pending_score_jobs(conn, attempted: set[str] | None = None) -> list:
+def pending_score_jobs(
+    conn,
+    attempted: set[str] | None = None,
+) -> list:
     """Return pending jobs not yet attempted in this pipeline execution."""
-    jobs = get_jobs_by_stage(conn=conn, stage="pending_score", limit=0)
+    jobs = get_jobs_by_stage(
+        conn=conn,
+        stage="pending_score",
+        limit=0,
+    )
 
     if attempted is not None:
         jobs = [job for job in jobs if job["url"] not in attempted]
@@ -245,7 +259,11 @@ def run_scoring(
         ).fetchall()
 
         if attempted is not None:
-            jobs = [job for job in jobs if job["url"] not in attempted]
+            jobs = [
+                job
+                for job in jobs
+                if job["url"] not in attempted
+            ]
 
     else:
         jobs = pending_score_jobs(conn, attempted)
@@ -256,7 +274,12 @@ def run_scoring(
     if not jobs:
         log.info("No unscored jobs with descriptions found.")
 
-        return {"scored": 0, "errors": 0, "elapsed": 0.0, "distribution": []}
+        return {
+            "scored": 0,
+            "errors": 0,
+            "elapsed": 0.0,
+            "distribution": [],
+        }
 
     log.info("Scoring %d jobs sequentially...", len(jobs))
     t0 = time.time()
@@ -297,6 +320,7 @@ def run_scoring(
                 ),
             )
             conn.commit()
+
         except Exception:
             conn.rollback()
             raise
@@ -313,8 +337,11 @@ def run_scoring(
         )
 
     elapsed = time.time() - t0
-    log.info("Done: %d scored, %d errors in %.1fs (%.1f jobs/sec)",
-             scored, errors, elapsed, scored / elapsed if elapsed > 0 else 0)
+    log.info(
+        "Done: %d scored, %d errors in %.1fs (%.1f jobs/sec)",
+        scored, errors, elapsed,
+        scored / elapsed if elapsed > 0 else 0,
+    )
 
     dist = conn.execute("""
         SELECT fit_score, COUNT(*) FROM jobs

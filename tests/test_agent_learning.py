@@ -33,14 +33,25 @@ def output(**fields):
 
 def test_parser_and_bounds():
     assert not parse_reflection("REFLECTION:invalid")["issues"]
-    assert not parse_reflection('REFLECTION:{"issues":[{"id":"../bad"}]}')["issues"]
-    assert parse_reflection(output(issues=[ISSUE]))["issues"] == [ISSUE]
+    assert not parse_reflection(
+        'REFLECTION:{"issues":[{"id":"../bad"}]}',
+    )["issues"]
+    assert (
+        parse_reflection(output(issues=[ISSUE]))["issues"]
+        == [ISSUE]
+    )
     assert "mappings" not in parse_reflection(output(mappings=[{}]))
     assert "resolved" not in parse_reflection(output(resolved=[{}]))
 
-    for invalid in ("https://user:password@example.com", "https://example.com?token=secret",
-                    "http://example.com", "https://example.com/#secret"):
-        assert not parse_reflection(output(accounts=[ACCOUNT | {"portal_id": invalid}]))["accounts"]
+    for invalid in (
+        "https://user:password@example.com",
+        "https://example.com?token=secret",
+        "http://example.com",
+        "https://example.com/#secret",
+    ):
+        assert not parse_reflection(
+            output(accounts=[ACCOUNT | {"portal_id": invalid}]),
+        )["accounts"]
 
 
 def test_accounts_persist_across_outcomes_and_identities(tmp_path):
@@ -69,7 +80,13 @@ def test_accounts_persist_across_outcomes_and_identities(tmp_path):
     assert context["accounts"][0]["last_login_at"]
     assert context["accounts"][0]["created_at"]
     assert not json.loads(memory.context({}))["accounts"]
-    assert not json.loads(memory.context(PROFILE | {"portal_credentials": {"email": "other@example.com"}}))["accounts"]
+    assert not json.loads(
+        memory.context(
+            PROFILE | {
+                "portal_credentials": {"email": "other@example.com"},
+            },
+        ),
+    )["accounts"]
     assert "test-only" not in memory.memory.read_text()
     assert ACCOUNT["portal_id"] in Memory(tmp_path).context(PROFILE)
     assert ACCOUNT["portal_id"] in memory.memory.read_text()
@@ -114,7 +131,9 @@ def test_tenant_isolation_and_job_relevance(tmp_path):
         for record in (ACCOUNT, other, tenant)
     )
 
-    localized = {"application_url": "https://example.wd1.myworkdayjobs.com/en-US/tenant/job/123"}
+    localized = {
+        "application_url": "https://example.wd1.myworkdayjobs.com/en-US/tenant/job/123",
+    }
     assert (
         [
             a["portal_id"]
@@ -161,15 +180,22 @@ def test_account_hints_match_direct_origins_not_shared_roots(tmp_path):
         hints({"url": "https://jobs.lever.co/example/job/123"})
         == [accounts[2]["portal_id"]]
     )
-    assert not hints({"url": "https://jobs.lever.co/example-other/job/123"})
-    assert not hints({"url": "https://grnh.se/short-link", "site": "Example"})
+    assert not hints({
+        "url": "https://jobs.lever.co/example-other/job/123",
+    })
+    assert not hints({
+        "url": "https://grnh.se/short-link",
+        "site": "Example",
+    })
     assert set(hints({
         "url": "https://grnh.se/short-link",
         "company": "Example",
     })) == {
         a["portal_id"] for a in accounts if a["employer"] == "Example"
     }
-    assert not hints({"url": "https://careers.example.com:8443/job/123"})
+    assert not hints({
+        "url": "https://careers.example.com:8443/job/123",
+    })
 
 
 def test_application_context_excludes_backlog_without_losing_it(tmp_path):
@@ -180,7 +206,10 @@ def test_application_context_excludes_backlog_without_losing_it(tmp_path):
         "category": "form_validation",
         "observation": "A mandatory field has a numeric format.",
     }
-    memory.record(output(issues=[ISSUE], lessons=[lesson]), "applied", PROFILE)
+    memory.record(
+        output(issues=[ISSUE], lessons=[lesson]),
+        "applied", PROFILE,
+    )
     data = json.loads(memory.context(
         PROFILE,
         {"url": "https://example.com/job"},
@@ -188,11 +217,18 @@ def test_application_context_excludes_backlog_without_losing_it(tmp_path):
     assert set(data) == {"accounts", "lessons"}
     assert data["lessons"][0]["observation"] == lesson["observation"]
     assert ISSUE["id"] in memory.open_issues.read_text()
-    assert memory.resolution_snapshot(PROFILE)[1][0]["id"] == ISSUE["id"]
+    assert (
+        memory.resolution_snapshot(PROFILE)[1][0]["id"]
+        == ISSUE["id"]
+    )
     diagnostic = json.loads(memory.context(PROFILE))
-    assert diagnostic["legacy_question_evidence"] == ["Legacy question"]
-    assert any(i["id"] == ISSUE["id"] for i in diagnostic["open_issues"])
-
+    assert diagnostic["legacy_question_evidence"] == [
+        "Legacy question",
+    ]
+    assert any(
+        i["id"] == ISSUE["id"]
+        for i in diagnostic["open_issues"]
+    )
 
 
 def test_lessons_require_success(tmp_path):
@@ -223,13 +259,20 @@ def test_issue_lifecycle_concurrent_workers(tmp_path):
 
     memory = Memory(tmp_path)
     assert "observations: 12" in memory.open_issues.read_text()
-    assert len(json.loads(memory.context(PROFILE))["open_issues"]) == 1
+    assert (
+        len(json.loads(memory.context(PROFILE))["open_issues"])
+        == 1
+    )
     memory.open_issues.unlink()
     memory.context(PROFILE)
     assert memory.open_issues.exists()
     original, issues = memory.resolution_snapshot(PROFILE)
-    assert memory.commit_resolution(PROFILE, original, "# Applicant Knowledge\n- Three years of commercial Python.\n",
-                                    issues, [ISSUE["id"]]) == 1
+    assert memory.commit_resolution(
+        PROFILE, original,
+        "# Applicant Knowledge\n- Three years of commercial Python.\n",
+        issues,
+        [ISSUE["id"]],
+    ) == 1
     assert not memory.open_issues.exists()
     assert "Three years" in memory.read_knowledge()
     record(None)
@@ -264,12 +307,17 @@ def test_legacy_migration_and_cli_view(tmp_path, monkeypatch):
     memory = Memory(tmp_path)
     memory.context(PROFILE)
     assert not old.exists()
-    assert "Previously unresolved screening knowledge" in read_open_issues()
+    assert (
+        "Previously unresolved screening knowledge"
+        in read_open_issues()
+    )
     assert "Legacy literal question?" not in read_open_issues()
 
     with sqlite3.connect(memory.database) as connection:
         assert (
-            connection.execute("SELECT COUNT(*) FROM legacy_questions").fetchone()[0]
+            connection.execute(
+                "SELECT COUNT(*) FROM legacy_questions",
+            ).fetchone()[0]
             == 1
         )
 
@@ -286,11 +334,20 @@ def test_malformed_legacy_retained(tmp_path):
 
 def test_missing_reflection_not_silent(tmp_path):
     memory = Memory(tmp_path)
-    memory.record("", "needs_review:missing_screening_answer", PROFILE)
-    assert "Unidentified screening knowledge gap" in memory.open_issues.read_text()
+    memory.record(
+        "",
+        "needs_review:missing_screening_answer",
+        PROFILE,
+    )
+    assert (
+        "Unidentified screening knowledge gap"
+        in memory.open_issues.read_text()
+    )
 
     with sqlite3.connect(memory.database) as connection:
-        payload = json.loads(connection.execute("SELECT payload FROM reflections").fetchone()[0])
+        payload = json.loads(
+            connection.execute("SELECT payload FROM reflections").fetchone()[0],
+        )
 
     assert "no agent conclusion" in payload["conclusion"]
 
@@ -299,8 +356,8 @@ def test_generated_prompt_uses_scoped_context_and_stable_prefix(
     tmp_path,
     monkeypatch,
 ):
-    from applypilot_lab.runtime import config
     from applypilot_lab.automation.apply.prompt import builder as prompt
+    from applypilot_lab.runtime import config
 
     monkeypatch.setattr(config, "APP_DIR", tmp_path)
     monkeypatch.setattr(config, "SIMPLIFY_ENABLED", True)
@@ -315,7 +372,9 @@ def test_generated_prompt_uses_scoped_context_and_stable_prefix(
         output(accounts=[ACCOUNT, other], issues=[ISSUE]),
         "failed", PROFILE,
     )
-    memory.knowledge.write_text("# Applicant Knowledge\n- Confirmed applicant fact.\n")
+    memory.knowledge.write_text(
+        "# Applicant Knowledge\n- Confirmed applicant fact.\n",
+    )
     profile = PROFILE | {
         "personal": {
             "full_name": "Example Applicant",
@@ -350,7 +409,10 @@ def test_generated_prompt_uses_scoped_context_and_stable_prefix(
         "Confirmed applicant fact." in first
         and "Resume text" in first.split("== JOB ==")[0]
     )
-    assert ACCOUNT["portal_id"] in first.split("== SHARED AGENT MEMORY")[1]
+    assert (
+        ACCOUNT["portal_id"]
+        in first.split("== SHARED AGENT MEMORY")[1]
+    )
     assert other["portal_id"] not in first
     assert ISSUE["id"] not in first
     assert "simplify/autofill" in first

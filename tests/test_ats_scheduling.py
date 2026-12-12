@@ -2,32 +2,43 @@ import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from applypilot_lab.automation.apply.execution.scheduling import (
+    ats_provider,
+    register_ats_guard,
+)
 
-from applypilot_lab.automation.apply.execution.scheduling import ats_provider, register_ats_guard
 
-
-@pytest.mark.parametrize(("url", "application_url", "expected"), [
-    (
-        "https://www.linkedin.com/jobs/view/1",
-        "https://job-boards.greenhouse.io/a/jobs/1",
-        "greenhouse",
-    ),
-    ("https://boards.eu.greenhouse.io/b/jobs/2", None, "greenhouse"),
-    ("https://jobs.lever.co/a/1", None, "lever"),
-    ("https://jobs.eu.lever.co/b/2", None, "lever"),
-    ("https://jobs.ashbyhq.com/a/1", None, "ashby"),
-    ("https://a.wd1.myworkdayjobs.com/en-US/careers/job/1", None, "workday"),
-    ("https://a.icims.com/jobs/1", None, "icims"),
-    ("https://greenhouse.io.example.com/a", None, "unknown"),
-    ("https://jobs.example.com/a", None, "unknown"),
-    (
-        "https://boards.greenhouse.io/a/jobs/1",
-        "https://jobs.example.com/a",
-        "unknown",
-    ),
-    (None, None, "unknown"),
-    ("http://[invalid", None, "unknown"),
-])
+@pytest.mark.parametrize(
+    ("url", "application_url", "expected"),
+    [
+        (
+            "https://www.linkedin.com/jobs/view/1",
+            "https://job-boards.greenhouse.io/a/jobs/1",
+            "greenhouse",
+        ),
+        (
+            "https://boards.eu.greenhouse.io/b/jobs/2",
+            None, "greenhouse",
+        ),
+        ("https://jobs.lever.co/a/1", None, "lever"),
+        ("https://jobs.eu.lever.co/b/2", None, "lever"),
+        ("https://jobs.ashbyhq.com/a/1", None, "ashby"),
+        (
+            "https://a.wd1.myworkdayjobs.com/en-US/careers/job/1",
+            None, "workday",
+        ),
+        ("https://a.icims.com/jobs/1", None, "icims"),
+        ("https://greenhouse.io.example.com/a", None, "unknown"),
+        ("https://jobs.example.com/a", None, "unknown"),
+        (
+            "https://boards.greenhouse.io/a/jobs/1",
+            "https://jobs.example.com/a",
+            "unknown",
+        ),
+        (None, None, "unknown"),
+        ("http://[invalid", None, "unknown"),
+    ],
+)
 def test_provider(url, application_url, expected):
     assert ats_provider(url, application_url) == expected
 
@@ -62,7 +73,10 @@ def _claim(path):
 def test_atomic_capacity_and_release(tmp_path):
     path = tmp_path / "jobs.db"
     with _connect(path) as conn:
-        conn.execute("CREATE TABLE jobs (url TEXT PRIMARY KEY, application_url TEXT, apply_status TEXT)")
+        conn.execute(
+            'CREATE TABLE jobs (url TEXT PRIMARY KEY, application_url TEXT, apply_status '
+            'TEXT)',
+        )
         conn.executemany("INSERT INTO jobs VALUES (?, NULL, NULL)", [
             ("https://boards.greenhouse.io/a/jobs/1",),
             ("https://boards.eu.greenhouse.io/b/jobs/2",),
@@ -77,7 +91,10 @@ def test_atomic_capacity_and_release(tmp_path):
         claimed = list(executor.map(_claim, [path] * 7))
 
     providers = [ats_provider(url) for url in claimed if url]
-    assert sorted(providers) == ["ashby", "greenhouse", "lever", "unknown"]
+    assert sorted(providers) == [
+        "ashby", "greenhouse", "lever",
+        "unknown",
+    ]
     assert _claim(path) is None
 
     with _connect(path) as conn:

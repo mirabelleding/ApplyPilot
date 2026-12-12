@@ -3,7 +3,11 @@ import re
 
 _ALIASES = {
     "canada": r"canada|canadian|toronto|ontario|vancouver|british columbia|montreal|montréal|quebec|québec|alberta|ottawa|calgary|waterloo|halifax|winnipeg|saskatchewan|manitoba|new brunswick|nova scotia|newfoundland|pei",
-    "united states": r"united states(?: of america)?|u\.?s\.?a?\.?|usa|new york|san francisco|seattle|california|austin|texas|boston|washington dc|chicago|los angeles|denver|atlanta|florida",
+    "united states": (
+        'united states(?: of america)?|u\\.?s\\.?a?\\.?|usa|new york|san '
+        'francisco|seattle|california|austin|texas|boston|washington dc|chicago|los '
+        'angeles|denver|atlanta|florida'
+    ),
     "united kingdom": r"united kingdom|u\.?k\.?|great britain|england|scotland|wales|london",
     "australia": r"australia|sydney|melbourne",
     "india": r"india|bengaluru|bangalore|mumbai|hyderabad",
@@ -29,7 +33,10 @@ _REMOTE = re.compile(
     r"\b(remote|distributed|work from home|wfh|worldwide|anywhere)\b",
     re.I,
 )
-_PHYSICAL = re.compile(r"\b(hybrid|on[ -]?site|in[ -]?office)\b", re.I)
+_PHYSICAL = re.compile(
+    r"\b(hybrid|on[ -]?site|in[ -]?office)\b",
+    re.I,
+)
 _GLOBAL = re.compile(
     r"\b(worldwide|global(?:ly)?|anywhere|work from anywhere)\b",
     re.I,
@@ -90,7 +97,10 @@ def location_matches(location, search):
 
         return (
             not any(_literal(location,p) for p in reject)
-            and (not accept or any(_literal(location,p) for p in physical))
+            and ((
+                not accept
+                or any(_literal(location,p) for p in physical)
+            ))
         )
     targets = {
         _NORMAL.get(c.casefold().strip(), c.casefold().strip())
@@ -101,7 +111,10 @@ def location_matches(location, search):
         # Backward compatibility for users without an explicit country policy.
         return (
             not any(_literal(location,p) for p in reject)
-            and (not accept or any(_literal(location,p) for p in accept))
+            and ((
+                not accept
+                or any(_literal(location,p) for p in accept)
+            ))
         )
 
     for target in targets:

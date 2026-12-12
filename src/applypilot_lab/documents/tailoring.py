@@ -15,12 +15,16 @@ import re
 import time
 from datetime import datetime, timezone
 
+from applypilot_lab.automation.ai.llm import get_client
+from applypilot_lab.documents.resume import load_resume_text
+from applypilot_lab.documents.validation import (
+    BANNED_WORDS,
+    sanitize_text,
+    validate_json_fields,
+)
 from applypilot_lab.runtime.config import TAILORED_DIR, load_profile
 from applypilot_lab.vacancies.storage.connection import get_connection
 from applypilot_lab.vacancies.storage.repository import get_jobs_by_stage
-from applypilot_lab.automation.ai.llm import get_client
-from applypilot_lab.documents.resume import load_resume_text
-from applypilot_lab.documents.validation import BANNED_WORDS, sanitize_text, validate_json_fields
 
 log = logging.getLogger(__name__)
 
@@ -170,8 +174,9 @@ Be strict about major lies. Be lenient about minor stretches and learnable skill
 
 # ── JSON Extraction ───────────────────────────────────────────────────────
 
-from applypilot_lab.automation.ai.llm.parsing import extract_document_json as extract_json
-
+from applypilot_lab.automation.ai.llm.parsing import (
+    extract_document_json as extract_json,
+)
 
 # ── Resume Assembly (profile-driven header) ──────────────────────────────
 
@@ -193,7 +198,9 @@ def assemble_resume_text(data: dict, profile: dict) -> str:
 
     # Header -- always code-injected from profile
     lines.append(personal.get("full_name", ""))
-    lines.append(sanitize_text(data.get("title", "Software Engineer")))
+    lines.append(
+        sanitize_text(data.get("title", "Software Engineer")),
+    )
 
     # Location from search config or profile -- leave blank if not available
     # The location line is optional; the original used a hardcoded city.
@@ -267,7 +274,10 @@ def assemble_resume_text(data: dict, profile: dict) -> str:
 # ── LLM Judge ────────────────────────────────────────────────────────────
 
 def judge_tailored_resume(
-    original_text: str, tailored_text: str, job_title: str, profile: dict
+    original_text: str,
+    tailored_text: str,
+    job_title: str,
+    profile: dict,
 ) -> dict:
     """LLM judge layer: catches subtle fabrication that programmatic checks miss.
 
@@ -284,12 +294,15 @@ def judge_tailored_resume(
 
     messages = [
         {"role": "system", "content": judge_prompt},
-        {"role": "user", "content": (
-            f"JOB TITLE: {job_title}\n\n"
-            f"ORIGINAL RESUME:\n{original_text}\n\n---\n\n"
-            f"TAILORED RESUME:\n{tailored_text}\n\n"
-            "Judge this tailored resume:"
-        )},
+        {
+            "role": "user",
+            "content": (
+                f"JOB TITLE: {job_title}\n\n"
+                f"ORIGINAL RESUME:\n{original_text}\n\n---\n\n"
+                f"TAILORED RESUME:\n{tailored_text}\n\n"
+                "Judge this tailored resume:"
+            ),
+        },
     ]
 
     client = get_client()
@@ -313,8 +326,11 @@ def judge_tailored_resume(
 # ── Core Tailoring ───────────────────────────────────────────────────────
 
 def tailor_resume(
-    resume_text: str, job: dict, profile: dict,
-    max_retries: int = 3, validation_mode: str = "normal",
+    resume_text: str,
+    job: dict,
+    profile: dict,
+    max_retries: int = 3,
+    validation_mode: str = "normal",
 ) -> tuple[str, dict]:
     """Generate a tailored resume via JSON output + fresh context on each retry.
 
@@ -380,12 +396,18 @@ def tailor_resume(
         # Parse JSON from response
         try:
             data = extract_json(raw)
+
         except ValueError:
-            avoid_notes.append("Output was not valid JSON. Return ONLY a JSON object, nothing else.")
+            avoid_notes.append(
+                "Output was not valid JSON. Return ONLY a JSON object, nothing else.",
+            )
             continue
 
         # Layer 1: Validate JSON fields
-        validation = validate_json_fields(data, profile, mode=validation_mode)
+        validation = validate_json_fields(
+            data, profile,
+            mode=validation_mode,
+        )
         report["validator"] = validation
 
         if not validation["passed"]:
@@ -445,8 +467,11 @@ def tailor_resume(
 
 # ── Batch Entry Point ────────────────────────────────────────────────────
 
-def run_tailoring(min_score: int = 7, limit: int = 20,
-                  validation_mode: str = "normal") -> dict:
+def run_tailoring(
+    min_score: int = 7,
+    limit: int = 20,
+    validation_mode: str = "normal",
+) -> dict:
     """Generate tailored resumes for high-scoring jobs.
 
     Args:
@@ -471,7 +496,12 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
     if not jobs:
         log.info("No untailored jobs with score >= %d.", min_score)
 
-        return {"approved": 0, "failed": 0, "errors": 0, "elapsed": 0.0}
+        return {
+            "approved": 0,
+            "failed": 0,
+            "errors": 0,
+            "elapsed": 0.0,
+        }
 
     TAILORED_DIR.mkdir(parents=True, exist_ok=True)
     log.info(
@@ -497,9 +527,12 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
         if not is_current_work_item(conn, job["url"]):
             continue
         completed += 1
+
         try:
-            tailored, report = tailor_resume(resume_text, job, profile,
-                                             validation_mode=validation_mode)
+            tailored, report = tailor_resume(
+                resume_text, job, profile,
+                validation_mode=validation_mode,
+            )
 
             # Build safe filename prefix
             safe_title = (
@@ -544,10 +577,14 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
             # "approved_with_judge_warning" is also a success — resume was generated.
             pdf_path = None
 
-            if report["status"] in ("approved", "approved_with_judge_warning"):
+            if report["status"] in (
+                "approved",
+                "approved_with_judge_warning",
+            ):
                 try:
                     from applypilot_lab.documents.pdf import convert_to_pdf
                     pdf_path = str(convert_to_pdf(txt_path))
+
                 except Exception:
                     log.debug(
                         "PDF generation failed for %s",
@@ -564,6 +601,7 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
                 "status": report["status"],
                 "attempts": report["attempts"],
             }
+
         except Exception as e:
             result = {
                 "url": job["url"],
@@ -612,14 +650,16 @@ def run_tailoring(min_score: int = 7, limit: int = 20,
 
         else:
             conn.execute(
-                "UPDATE jobs SET tailor_attempts=COALESCE(tailor_attempts,0)+1 WHERE url=?",
+                'UPDATE jobs SET tailor_attempts=COALESCE(tailor_attempts,0)+1 WHERE '
+                'url=?',
                 (r["url"],),
             )
     conn.commit()
 
     elapsed = time.time() - t0
     log.info(
-        "Tailoring done in %.1fs: %d approved, %d failed_validation, %d failed_judge, %d errors",
+        'Tailoring done in %.1fs: %d approved, %d failed_validation, %d failed_judge, %d '
+        'errors',
         elapsed,
         stats.get("approved", 0),
         stats.get("failed_validation", 0),

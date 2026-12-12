@@ -2,7 +2,9 @@
 
 import json
 import time
+
 from applypilot_lab.automation.ai.llm import get_client
+
 
 def format_strategy_briefing(intel: dict) -> str:
     """Lightweight briefing for strategy selection. No raw DOM."""
@@ -20,37 +22,56 @@ def format_strategy_briefing(intel: dict) -> str:
         other = [
             j
             for j in intel["json_ld"]
-            if not (isinstance(j, dict) and j.get("@type") == "JobPosting")
+            if not ((
+                isinstance(j, dict)
+                and j.get("@type") == "JobPosting"
+            ))
         ]
 
         if job_postings:
-            sections.append(f"\nJSON-LD: {len(job_postings)} JobPosting entries found (usable!)")
-            sections.append(f"First JobPosting:\n{json.dumps(job_postings[0], indent=2)[:3000]}")
+            sections.append(
+                f"\nJSON-LD: {len(job_postings)} JobPosting entries found (usable!)",
+            )
+            sections.append(
+                f"First JobPosting:\n{json.dumps(job_postings[0], indent=2)[:3000]}",
+            )
 
         else:
-            sections.append(f"\nJSON-LD: NO JobPosting entries (json_ld strategy will NOT work)")
+            sections.append(
+                f"\nJSON-LD: NO JobPosting entries (json_ld strategy will NOT work)",
+            )
 
         if other:
             types = [
                 j.get("@type", "?") if isinstance(j, dict) else "?"
                 for j in other
             ]
-            sections.append(f"Other JSON-LD types (NOT job data): {types}")
+            sections.append(
+                f"Other JSON-LD types (NOT job data): {types}",
+            )
 
     else:
         sections.append("\nJSON-LD: none")
 
     # API responses
     if intel["api_responses"]:
-        sections.append(f"\nAPI RESPONSES INTERCEPTED: {len(intel['api_responses'])} calls")
+        sections.append(
+            f"\nAPI RESPONSES INTERCEPTED: {len(intel['api_responses'])} calls",
+        )
 
         for resp in intel["api_responses"]:
             sections.append(f"\n  URL: {resp['url']}")
-            sections.append(f"  Status: {resp['status']} | Size: {resp['size']:,} chars | Type: {resp.get('type', '?')}")
+            sections.append(
+                f"  Status: {resp['status']} | Size: {resp['size']:,} chars | Type: {resp.get('type', '?')}",
+            )
 
             if "first_item_keys" in resp:
-                sections.append(f"  Item keys: {resp['first_item_keys']}")
-                sections.append(f"  Sample: {json.dumps(resp.get('first_item_sample', {}), indent=2)[:1000]}")
+                sections.append(
+                    f"  Item keys: {resp['first_item_keys']}",
+                )
+                sections.append(
+                    f"  Sample: {json.dumps(resp.get('first_item_sample', {}), indent=2)[:1000]}",
+                )
 
             if "keys" in resp:
                 sections.append(f"  Object keys: {resp['keys']}")
@@ -58,9 +79,15 @@ def format_strategy_briefing(intel: dict) -> str:
             for k, v in resp.items():
                 if k.startswith("nested_"):
                     arr_name = k.replace("nested_", "")
-                    sections.append(f"  .{arr_name}: array of {v['count']} items")
-                    sections.append(f"    Item keys: {v['first_item_keys']}")
-                    sections.append(f"    Sample: {json.dumps(v.get('first_item_sample', {}), indent=2)[:1000]}")
+                    sections.append(
+                        f"  .{arr_name}: array of {v['count']} items",
+                    )
+                    sections.append(
+                        f"    Item keys: {v['first_item_keys']}",
+                    )
+                    sections.append(
+                        f"    Sample: {json.dumps(v.get('first_item_sample', {}), indent=2)[:1000]}",
+                    )
 
                     for sk, sv in v.items():
                         if (
@@ -70,24 +97,38 @@ def format_strategy_briefing(intel: dict) -> str:
                             sub_name = sk.replace("first_item.", "")
 
                             if "count" in sv:
-                                sections.append(f"    .{arr_name}[0].{sub_name}: array of {sv['count']} items")
-                                sections.append(f"      Item keys: {sv['first_item_keys']}")
-                                sections.append(f"      Sample: {json.dumps(sv.get('first_item_sample', {}), indent=2)[:1500]}")
+                                sections.append(
+                                    f"    .{arr_name}[0].{sub_name}: array of {sv['count']} items",
+                                )
+                                sections.append(
+                                    f"      Item keys: {sv['first_item_keys']}",
+                                )
+                                sections.append(
+                                    f"      Sample: {json.dumps(sv.get('first_item_sample', {}), indent=2)[:1500]}",
+                                )
 
                             elif "keys" in sv:
-                                sections.append(f"    .{arr_name}[0].{sub_name}: object with keys {sv['keys']}")
-                                sections.append(f"      Sample: {json.dumps(sv.get('sample', {}), indent=2)[:1500]}")
+                                sections.append(
+                                    f"    .{arr_name}[0].{sub_name}: object with keys {sv['keys']}",
+                                )
+                                sections.append(
+                                    f"      Sample: {json.dumps(sv.get('sample', {}), indent=2)[:1500]}",
+                                )
 
     else:
         sections.append("\nAPI RESPONSES: none intercepted")
 
     # data-testid
     if intel["data_testids"]:
-        sections.append(f"\nDATA-TESTID ATTRIBUTES: {len(intel['data_testids'])} elements")
+        sections.append(
+            f"\nDATA-TESTID ATTRIBUTES: {len(intel['data_testids'])} elements",
+        )
 
         for dt in intel["data_testids"][:15]:
             text_preview = dt['text'].replace('\n', ' ')[:60]
-            sections.append(f"  <{dt['tag']} data-testid=\"{dt['testid']}\"> {text_preview}")
+            sections.append(
+                f"  <{dt['tag']} data-testid=\"{dt['testid']}\"> {text_preview}",
+            )
 
     else:
         sections.append("\nDATA-TESTID: none found")
@@ -101,7 +142,9 @@ def format_strategy_briefing(intel: dict) -> str:
 
     # Card candidates
     if intel["card_candidates"]:
-        sections.append(f"\nREPEATING ELEMENTS DETECTED: {len(intel['card_candidates'])} candidate groups")
+        sections.append(
+            f"\nREPEATING ELEMENTS DETECTED: {len(intel['card_candidates'])} candidate groups",
+        )
 
         for i, cand in enumerate(intel["card_candidates"]):
             sections.append(f"  [{i}] parent={cand['parent_selector']} child={cand['child_selector']} "

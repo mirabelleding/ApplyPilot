@@ -1,7 +1,6 @@
 """Applicant."""
 
 
-
 def _display(value: object) -> str:
     if value is None:
         return "Unspecified"
@@ -36,7 +35,10 @@ def _build_profile_summary(profile: dict) -> str:
         ("Work Auth", work_auth.get("legally_authorized_to_work")),
         ("Sponsorship Needed", work_auth.get("require_sponsorship")),
         ("Work Permit", work_auth.get("work_permit_type")),
-        ("Years Experience", experience.get("years_of_experience_total")),
+        (
+            "Years Experience",
+            experience.get("years_of_experience_total"),
+        ),
         ("Education", experience.get("education_level")),
         ("Available", availability.get("earliest_start_date")),
     )
@@ -44,8 +46,14 @@ def _build_profile_summary(profile: dict) -> str:
                  if value is not None and value != "")
 
     for title, entries in (
-        ("Additional screening answers", profile.get("screening_answers", {})),
-        ("EEO and demographic preferences", profile.get("eeo_voluntary", {})),
+        (
+            "Additional screening answers",
+            profile.get("screening_answers", {}),
+        ),
+        (
+            "EEO and demographic preferences",
+            profile.get("eeo_voluntary", {}),
+        ),
     ):
         if entries:
             lines.append(f"\n{title}:")
@@ -61,7 +69,10 @@ def _build_profile_summary(profile: dict) -> str:
 
     if instructions := profile.get("application_instructions"):
         lines.append("\nApplicant-specific application instructions:")
-        lines.extend(f"- {instruction}" for instruction in instructions)
+        lines.extend(
+            f"- {instruction}"
+            for instruction in instructions
+        )
 
     return "\n".join(lines)
 
@@ -74,7 +85,10 @@ def _build_location_check(profile: dict, search_config: dict) -> str:
     )
     accepted = location.get("accept_patterns") or [city]
     preferences = profile.get("employment_preferences", {})
-    employment_types = preferences.get("employment_types", ["permanent"])
+    employment_types = preferences.get(
+        "employment_types",
+        ["permanent"],
+    )
     schedules = preferences.get("work_schedules", ["full_time"])
     remote = ("Remote work must permit employment from the applicant's current location."
               if search_config.get("include_remote", True)

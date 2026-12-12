@@ -1,14 +1,34 @@
 import pytest
 import typer
-
+from applypilot_lab.automation.learning.knowledge_resolution import (
+    resolve_interactively,
+    select_issues,
+)
+from applypilot_lab.automation.learning.semantic_retrieval.corpus import (
+    HEADER,
+    parse_answers,
+)
 from applypilot_lab.runtime import config
-from applypilot_lab.automation.learning.knowledge_resolution import select_issues, resolve_interactively
-from applypilot_lab.automation.learning.semantic_retrieval.corpus import HEADER, parse_answers
 
 ISSUES = [
-    {'id': 'go-experience', 'title': 'Go experience', 'detail': 'Go duration', 'category': 'applicant_knowledge'},
-    {'id': 'go-production', 'title': 'Production Go', 'detail': 'Production experience', 'category': 'applicant_knowledge'},
-    {'id': 'notice-period', 'title': 'Notice period', 'detail': 'Notice duration', 'category': 'applicant_knowledge'},
+    {
+        'id': 'go-experience',
+        'title': 'Go experience',
+        'detail': 'Go duration',
+        'category': 'applicant_knowledge',
+    },
+    {
+        'id': 'go-production',
+        'title': 'Production Go',
+        'detail': 'Production experience',
+        'category': 'applicant_knowledge',
+    },
+    {
+        'id': 'notice-period',
+        'title': 'Notice period',
+        'detail': 'Notice duration',
+        'category': 'applicant_knowledge',
+    },
 ]
 
 
@@ -22,9 +42,20 @@ class FakeMemory:
     def read_screening_answers(self):
         return HEADER
 
-    def commit_resolution(self, profile, original, updated, snapshot, resolved, *, answer_snapshot, updated_answers):
+    def commit_resolution(
+        self,
+        profile,
+        original,
+        updated,
+        snapshot,
+        resolved,
+        *,
+        answer_snapshot,
+        updated_answers,
+    ):
         assert snapshot == ISSUES
         self.committed = (updated, updated_answers, resolved)
+
         return len(resolved)
 
 
@@ -37,8 +68,16 @@ def test_invalid_group(invalid):
 def test_user_groups_and_skips(monkeypatch):
     memory = FakeMemory()
     monkeypatch.setattr(config, 'load_profile', lambda: {})
-    responses = iter(['1,2', 'Go', 'Describe Go experience?', 'No direct experience.', '1', '/skip'])
-    monkeypatch.setattr(typer, 'prompt', lambda *a, **k: next(responses))
+    responses = iter([
+        '1,2', 'Go',
+        'Describe Go experience?',
+        'No direct experience.',
+        '1', '/skip',
+    ])
+    monkeypatch.setattr(
+        typer, 'prompt',
+        lambda *a, **k: next(responses),
+    )
     monkeypatch.setattr(typer, 'confirm', lambda *a, **k: True)
     resolve_interactively(memory)
     knowledge, bank, resolved = memory.committed
@@ -50,9 +89,18 @@ def test_user_groups_and_skips(monkeypatch):
 def test_back_undoes_group(monkeypatch):
     memory = FakeMemory()
     monkeypatch.setattr(config, 'load_profile', lambda: {})
-    responses = iter(['1,2', 'Go', 'Describe Go?', 'Old answer', '1', '/back', '2', 'Production Go',
-                      'Go production?', 'No direct production experience.', '1', '/done'])
-    monkeypatch.setattr(typer, 'prompt', lambda *a, **k: next(responses))
+    responses = iter([
+        '1,2', 'Go', 'Describe Go?',
+        'Old answer', '1', '/back',
+        '2', 'Production Go',
+        'Go production?',
+        'No direct production experience.',
+        '1', '/done',
+    ])
+    monkeypatch.setattr(
+        typer, 'prompt',
+        lambda *a, **k: next(responses),
+    )
     monkeypatch.setattr(typer, 'confirm', lambda *a, **k: True)
     resolve_interactively(memory)
     assert memory.committed[2] == ['go-production']

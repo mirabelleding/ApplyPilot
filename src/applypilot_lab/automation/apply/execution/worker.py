@@ -3,15 +3,23 @@
 import logging
 import time
 from pathlib import Path
-from applypilot_lab.runtime.infrastructure import telemetry
-from applypilot_lab.runtime.infrastructure.browser import BASE_CDP_PORT
-from applypilot_lab.automation.apply.execution.chrome import ChromeStartupError
-from applypilot_lab.automation.apply.execution.chrome import BrowserManager
+
+from applypilot_lab.automation.apply.execution.chrome import (
+    BrowserManager,
+    ChromeStartupError,
+)
 from applypilot_lab.automation.apply.execution.control import RunControl
-from applypilot_lab.interfaces.ui.application import ApplicationDashboard
-from applypilot_lab.automation.apply.execution.scheduling import acquire_job, mark_result, release_lock, release_quota_job
+from applypilot_lab.automation.apply.execution.scheduling import (
+    acquire_job,
+    mark_result,
+    release_lock,
+    release_quota_job,
+)
 from applypilot_lab.automation.apply.execution.session import run_job
 from applypilot_lab.automation.apply.outcomes import classify_result
+from applypilot_lab.interfaces.ui.application import ApplicationDashboard
+from applypilot_lab.runtime.infrastructure import telemetry
+from applypilot_lab.runtime.infrastructure.browser import BASE_CDP_PORT
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +58,15 @@ def worker_loop(
         Tuple of (applied_count, failed_count).
     """
     control = control if control is not None else RunControl()
+
     if dashboard is None:
         dashboard = ApplicationDashboard(model=model)
         dashboard.init_worker(worker_id)
-    browser_manager = browser_manager if browser_manager is not None else BrowserManager()
+    browser_manager = (
+        browser_manager
+        if browser_manager is not None
+        else BrowserManager()
+    )
     applied = 0
     failed = 0
     jobs_done = 0
@@ -97,7 +110,9 @@ def worker_loop(
             )
 
             if empty_polls == 1:
-                dashboard.add_event(f"[W{worker_id}] Queue empty, polling every {control.poll_interval}s...")
+                dashboard.add_event(
+                    f"[W{worker_id}] Queue empty, polling every {control.poll_interval}s...",
+                )
 
             # Use Event.wait for interruptible sleep
             if control.stop_event.wait(timeout=control.poll_interval):
@@ -156,13 +171,17 @@ def worker_loop(
                         worker_id, job["url"],
                         status="needs_review",
                     )
-                    dashboard.add_event(f"[W{worker_id}] Submission uncertain — review required")
+                    dashboard.add_event(
+                        f"[W{worker_id}] Submission uncertain — review required",
+                    )
 
                 break
 
             if result == "skipped":
                 release_lock(job["url"])
-                dashboard.add_event(f"[W{worker_id}] Skipped: {job['title'][:30]}")
+                dashboard.add_event(
+                    f"[W{worker_id}] Skipped: {job['title'][:30]}",
+                )
                 continue
 
             elif result == "dry_run":
@@ -181,7 +200,11 @@ def worker_loop(
                 )
 
             elif result == "applied":
-                mark_result(job["url"], "applied", duration_ms=duration_ms)
+                mark_result(
+                    job["url"],
+                    "applied",
+                    duration_ms=duration_ms,
+                )
                 applied += 1
                 status = "applied"
 
@@ -221,7 +244,9 @@ def worker_loop(
 
             if control.stop_event.is_set():
                 break
-            dashboard.add_event(f"[W{worker_id}] Job skipped (Ctrl+C)")
+            dashboard.add_event(
+                f"[W{worker_id}] Job skipped (Ctrl+C)",
+            )
             continue
 
         except ChromeStartupError as e:
@@ -234,9 +259,14 @@ def worker_loop(
 
             release_lock(job["url"])
 
-            logger.exception("Worker %d browser startup failed", worker_id)
+            logger.exception(
+                "Worker %d browser startup failed",
+                worker_id,
+            )
 
-            dashboard.add_event(f"[W{worker_id}] Browser startup failed")
+            dashboard.add_event(
+                f"[W{worker_id}] Browser startup failed",
+            )
 
             dashboard.update_state(
                 worker_id,
@@ -251,7 +281,9 @@ def worker_loop(
                 result = "failed:launcher_error"
 
             logger.exception("Worker %d launcher error", worker_id)
-            dashboard.add_event(f"[W{worker_id}] Launcher error: {str(e)[:40]}")
+            dashboard.add_event(
+                f"[W{worker_id}] Launcher error: {str(e)[:40]}",
+            )
             release_lock(job["url"])
             failed += 1
             dashboard.update_state(worker_id, jobs_failed=failed)

@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import json
-import sys
-from applypilot_lab.runtime import config
-
 import os
 import sys
+
 from applypilot_lab.runtime import config
 
 
@@ -57,7 +55,8 @@ def build_gmail_override_args(mail_context: str = "") -> list[str]:
         "-c",
         f"mcp_servers.gmail.command={json.dumps(sys.executable)}",
         "-c",
-        'mcp_servers.gmail.args=["-m", "applypilot_lab.automation.integrations.gmail_mcp"]',
+        'mcp_servers.gmail.args=["-m", '
+        '"applypilot_lab.automation.integrations.gmail_mcp"]',
         "-c",
         (
             "mcp_servers.gmail.env.APPLYPILOT_DIR="
@@ -77,18 +76,26 @@ def build_gmail_override_args(mail_context: str = "") -> list[str]:
 def build_screening_mcp_config() -> dict:
     return {
         "command": sys.executable,
-        "args": ["-m", "applypilot_lab.automation.integrations.screening_mcp"],
+        "args": [
+            "-m",
+            "applypilot_lab.automation.integrations.screening_mcp",
+        ],
         "env": {"APPLYPILOT_DIR": str(config.APP_DIR.resolve())},
     }
 
 
 def build_screening_override_args() -> list[str]:
     server = build_screening_mcp_config()
+
     return [
-        "-c", f'mcp_servers.screening.command={json.dumps(server["command"])}',
-        "-c", f'mcp_servers.screening.args={json.dumps(server["args"])}',
-        "-c", f'mcp_servers.screening.env.APPLYPILOT_DIR={json.dumps(server["env"]["APPLYPILOT_DIR"])}',
-        "-c", 'mcp_servers.screening.tools.search_screening_answers.approval_mode="approve"',
+        "-c",
+        f'mcp_servers.screening.command={json.dumps(server["command"])}',
+        "-c",
+        f'mcp_servers.screening.args={json.dumps(server["args"])}',
+        "-c",
+        f'mcp_servers.screening.env.APPLYPILOT_DIR={json.dumps(server["env"]["APPLYPILOT_DIR"])}',
+        "-c",
+        'mcp_servers.screening.tools.search_screening_answers.approval_mode="approve"',
     ]
 
 
@@ -113,10 +120,16 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
         mcp_config["mcpServers"]["simplify"] = build_simplify_mcp_config(cdp_port)
         mcp_config["mcpServers"]["playwright"]["args"].append("--caps=vision")
 
-    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+    if (
+        os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower()
+        == "true"
+    ):
         mcp_config["mcpServers"]["gmail"] = {
             "command": sys.executable,
-            "args": ["-m", "applypilot_lab.automation.integrations.gmail_mcp"],
+            "args": [
+                "-m",
+                "applypilot_lab.automation.integrations.gmail_mcp",
+            ],
             "env": {
                 "APPLYPILOT_DIR": str(config.APP_DIR.resolve()),
                 "APPLYPILOT_MAIL_CONTEXT": mail_context,
@@ -126,7 +139,10 @@ def _make_mcp_config(cdp_port: int, mail_context: str = "") -> dict:
     return mcp_config
 
 
-def _make_codex_overrides(cdp_port: int, mail_context: str = "") -> list[str]:
+def _make_codex_overrides(
+    cdp_port: int,
+    mail_context: str = "",
+) -> list[str]:
     """Build `codex exec -c` overrides for Playwright MCP."""
     args = build_playwright_override_args(cdp_port)
     args.extend(build_screening_override_args())
@@ -134,7 +150,10 @@ def _make_codex_overrides(cdp_port: int, mail_context: str = "") -> list[str]:
     if config.SIMPLIFY_ENABLED:
         args.extend(build_simplify_override_args(cdp_port))
 
-    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+    if (
+        os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower()
+        == "true"
+    ):
         args.extend(build_gmail_override_args(mail_context))
 
     return args

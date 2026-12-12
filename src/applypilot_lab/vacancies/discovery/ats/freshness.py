@@ -12,6 +12,7 @@ def timestamp(value):
 
     if value is None or isinstance(value, bool):
         return None
+
     try:
         if isinstance(value, (int, float)):
             dt = datetime.fromtimestamp(
@@ -26,7 +27,11 @@ def timestamp(value):
             return None
 
         return dt.astimezone(timezone.utc).isoformat()
-    except (AttributeError, ValueError, OverflowError, OSError, TypeError):
+
+    except (
+        AttributeError, ValueError, OverflowError,
+        OSError, TypeError,
+    ):
         return None
 
 
@@ -80,15 +85,23 @@ def record_health(
             status=excluded.status,
             consecutive_failures=CASE WHEN excluded.status='ok' THEN 0 ELSE ats_board_health.consecutive_failures+1 END,
             postings=COALESCE(excluded.postings, ats_board_health.postings), error=excluded.error""",
-        (provider, board, company, now, now if success else None, "ok" if success else "failed",
-         0 if success else 1, postings, error))
+        (
+            provider, board, company,
+            now,
+            now if success else None,
+            "ok" if success else "failed",
+            0 if success else 1,
+            postings, error,
+        ))
 
 
 def backfill_board(conn, provider, board):
     """Associate legacy ATS rows only when their URL proves board identity."""
 
-    for url, app_url in conn.execute("SELECT url, application_url FROM jobs WHERE strategy=? AND ats_board IS NULL",
-                                    (f"{provider}_api",)):
+    for url, app_url in conn.execute(
+        "SELECT url, application_url FROM jobs WHERE strategy=? AND ats_board IS NULL",
+        (f"{provider}_api",),
+    ):
         key = ats_identity(app_url) or ats_identity(url)
 
         if not key:
@@ -109,7 +122,11 @@ def backfill_board(conn, provider, board):
                 if provider == "lever" and board.startswith("eu:")
                 else provider
             )
-            slug = board.removeprefix("eu:") if prefix == "lever-eu" else board
+            slug = (
+                board.removeprefix("eu:")
+                if prefix == "lever-eu"
+                else board
+            )
             matches = (
                 len(parts) == 3
                 and parts[0] == prefix
@@ -117,8 +134,10 @@ def backfill_board(conn, provider, board):
             )
 
         if matches:
-            conn.execute("UPDATE jobs SET ats_provider=?, ats_board=?, ats_job_key=? WHERE url=?",
-                         (provider, board, key, url))
+            conn.execute(
+                "UPDATE jobs SET ats_provider=?, ats_board=?, ats_job_key=? WHERE url=?",
+                (provider, board, key, url),
+            )
 
 
 def reconcile_snapshot(
@@ -144,17 +163,24 @@ def reconcile_snapshot(
     keys = [posting_key(j) for j in rows]
 
     if len(keys) != len(set(keys)):
-        raise ValueError("duplicate posting identities in board snapshot")
+        raise ValueError(
+            "duplicate posting identities in board snapshot",
+        )
     match_urls = {j["url"] for j in matches}
     new = existing = 0
     conn.execute("BEGIN IMMEDIATE")
+
     try:
         backfill_board(conn, provider, board)
         seen = set(keys)
 
         for j, key in zip(rows, keys):
             desc = j.get("full_description")
-            digest = hashlib.sha256(desc.encode()).hexdigest() if desc else None
+            digest = (
+                hashlib.sha256(desc.encode()).hexdigest()
+                if desc
+                else None
+            )
             # Refresh existing rows, including records that no longer match search filters.
             # Do not overwrite an already scored/tailored job description with new content.
             cursor = conn.execute("""UPDATE jobs SET ats_provider=?, ats_board=?, ats_job_key=?, employer=?,
@@ -166,8 +192,18 @@ def reconcile_snapshot(
                 detail_scraped_at=CASE WHEN ? IS NOT NULL THEN COALESCE(detail_scraped_at,?) ELSE detail_scraped_at END
                 WHERE (ats_provider=? AND ats_board=? AND ats_job_key=?)
                    OR (url=? AND (ats_provider IS NULL OR (ats_provider=? AND ats_board=?)))""",
-                (provider, board, key, company, j.get("posted_at"), j.get("source_updated_at"), now, now, digest, j.get("application_url"),
-                 desc, desc, now, provider, board, key, j["url"], provider, board))
+                (
+                    provider, board, key,
+                    company,
+                    j.get("posted_at"),
+                    j.get("source_updated_at"),
+                    now, now, digest,
+                    j.get("application_url"),
+                    desc, desc, now,
+                    provider, board, key,
+                    j["url"],
+                    provider, board,
+                ))
 
             if j["url"] not in match_urls:
                 continue
@@ -179,25 +215,44 @@ def reconcile_snapshot(
                 full_description,application_url,detail_scraped_at,ats_provider,ats_board,ats_job_key,posted_at,
                 source_updated_at,last_seen_at,last_checked_at,source_content_hash,is_active,ats_missing_count,employer)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,?) ON CONFLICT(url) DO NOTHING""",
-                (j["url"],j["title"],desc[:500] if desc else None,j.get("location"),company,f"{provider}_api",now,
-                 desc,j["application_url"],now if desc else None,provider,board,key,j.get("posted_at"),
-                 j.get("source_updated_at"),now,now,digest,company))
+                (
+                    j["url"],
+                    j["title"],
+                    desc[:500] if desc else None,
+                    j.get("location"),
+                    company,
+                    f"{provider}_api",
+                    now,
+                    desc,
+                    j["application_url"],
+                    now if desc else None,
+                    provider, board, key,
+                    j.get("posted_at"),
+                    j.get("source_updated_at"),
+                    now, now, digest,
+                    company,
+                ))
             new += cursor.rowcount
             existing += 1 - cursor.rowcount
         missing = [(url, count or 0) for url, key, count in conn.execute(
-            "SELECT url, ats_job_key, ats_missing_count FROM jobs WHERE ats_provider=? AND ats_board=? AND is_active=1",
-            (provider, board)) if key and key not in seen]
+            'SELECT url, ats_job_key, ats_missing_count FROM jobs WHERE ats_provider=? '
+            'AND ats_board=? AND is_active=1',
+            (provider, board),
+        ) if key and key not in seen]
 
         for url, count in missing:
             count += 1
             closed = count >= missing_threshold
-            conn.execute("UPDATE jobs SET last_checked_at=?, ats_missing_count=?, is_active=?, closed_at=? WHERE url=?",
-                         (
-                             now, count,
-                             int(not closed),
-                             now if closed else None,
-                             url,
-                         ))
+            conn.execute(
+                'UPDATE jobs SET last_checked_at=?, ats_missing_count=?, is_active=?, '
+                'closed_at=? WHERE url=?',
+                (
+                    now, count,
+                    int(not closed),
+                    now if closed else None,
+                    url,
+                ),
+            )
         record_health(
             conn, provider, board,
             company,
@@ -205,6 +260,7 @@ def reconcile_snapshot(
             now=now,
         )
         conn.commit()
+
     except BaseException:
         conn.rollback()
         raise

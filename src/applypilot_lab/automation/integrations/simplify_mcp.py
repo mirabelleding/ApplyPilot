@@ -22,7 +22,9 @@ def build_server(cdp_port: int) -> MCPServer:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="ApplyPilot Simplify MCP")
+    parser = argparse.ArgumentParser(
+        description="ApplyPilot Simplify MCP",
+    )
     parser.add_argument("--cdp-port", type=int, required=True)
     args = parser.parse_args(argv)
 

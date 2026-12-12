@@ -1,16 +1,26 @@
 """Greenhouse public Job Board API discovery."""
-from applypilot_lab.vacancies.discovery.ats.crawler import fetch_json, normalized_job, plain_text, run_ats_crawl
+from applypilot_lab.vacancies.discovery.ats.crawler import (
+    fetch_json,
+    normalized_job,
+    plain_text,
+    run_ats_crawl,
+)
 from applypilot_lab.vacancies.discovery.ats.freshness import timestamp
 
 
 def fetch_board(slug: str, meta: dict) -> list[dict]:
-    payload = fetch_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
-                         {"content": "true"})
+    payload = fetch_json(
+        f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs",
+        {"content": "true"},
+    )
     postings = payload["jobs"]
 
     if (
         not isinstance(postings, list)
-        or (payload.get("meta", {}).get("total") not in (None, len(postings)))
+        or (payload.get("meta", {}).get("total") not in (
+            None,
+            len(postings),
+        ))
     ):
         raise ValueError("incomplete Greenhouse snapshot")
     jobs = []
@@ -26,12 +36,19 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
 
         else:
             canonical_url = url
-        job = normalized_job(posting.get("title"), (posting.get("location") or {}).get("name"),
-                             plain_text(posting.get("content")), url or canonical_url, canonical_url,
-                             source_updated_at=timestamp(posting.get("updated_at")))
+        job = normalized_job(
+            posting.get("title"),
+            (posting.get("location") or {}).get("name"),
+            plain_text(posting.get("content")),
+            url or canonical_url,
+            canonical_url,
+            source_updated_at=timestamp(posting.get("updated_at")),
+        )
 
         if not job:
-            raise ValueError("invalid posting in complete board snapshot")
+            raise ValueError(
+                "invalid posting in complete board snapshot",
+            )
         jobs.append(job)
 
     return jobs
@@ -41,4 +58,7 @@ def run_greenhouse_discovery(
     employers: dict | None = None,
     workers: int = 1,
 ) -> dict:
-    return run_ats_crawl("greenhouse", fetch_board, employers, workers)
+    return run_ats_crawl(
+        "greenhouse", fetch_board, employers,
+        workers,
+    )

@@ -3,12 +3,17 @@ from __future__ import annotations
 
 import logging
 from typing import Optional
+
 import typer
-from rich.logging import RichHandler
-from applypilot_lab.runtime import config
-from applypilot_lab.automation.ai.agents.backends import codex_login_ok, get_agent_backend
-from applypilot_lab.interfaces.cli.bootstrap import _bootstrap
 from rich import get_console
+from rich.logging import RichHandler
+
+from applypilot_lab.automation.ai.agents.backends import (
+    codex_login_ok,
+    get_agent_backend,
+)
+from applypilot_lab.interfaces.cli.bootstrap import _bootstrap
+from applypilot_lab.runtime import config
 
 console = get_console()
 
@@ -92,21 +97,27 @@ def apply(
     if mark_applied:
         from applypilot_lab.automation.apply.management import mark_job
         mark_job(mark_applied, "applied")
-        console.print(f"[green]Marked as applied:[/green] {mark_applied}")
+        console.print(
+            f"[green]Marked as applied:[/green] {mark_applied}",
+        )
 
         return
 
     if mark_failed:
         from applypilot_lab.automation.apply.management import mark_job
         mark_job(mark_failed, "failed", reason=fail_reason)
-        console.print(f"[yellow]Marked as failed:[/yellow] {mark_failed} ({fail_reason or 'manual'})")
+        console.print(
+            f"[yellow]Marked as failed:[/yellow] {mark_failed} ({fail_reason or 'manual'})",
+        )
 
         return
 
     if reset_failed:
         from applypilot_lab.automation.apply.management import reset_failed as do_reset
         count = do_reset()
-        console.print(f"[green]Reset {count} failed job(s) for retry.[/green]")
+        console.print(
+            f"[green]Reset {count} failed job(s) for retry.[/green]",
+        )
 
         return
 
@@ -134,15 +145,24 @@ def apply(
 
     from applypilot_lab.runtime.config import load_profile, load_search_config
     from applypilot_lab.runtime.config.schemas import ConfigError
+
     try:
         profile = load_profile()
 
         if any(
             profile.get(key) is None
-            for key in ("personal", "work_authorization", "compensation")
+            for key in (
+                "personal",
+                "work_authorization",
+                "compensation",
+            )
         ):
-            raise ConfigError("profile.json: auto-apply requires personal, work_authorization and compensation")
+            raise ConfigError(
+                'profile.json: auto-apply requires personal, work_authorization and '
+                'compensation',
+            )
         load_search_config()
+
     except ConfigError as exc:
         console.print(str(exc), style="red", markup=False)
         raise typer.Exit(code=1) from None
@@ -153,7 +173,8 @@ def apply(
         from applypilot_lab.vacancies.exclusions import prepare_work_queue
         prepare_work_queue(conn)
         ready = conn.execute(
-            "SELECT COUNT(*) FROM eligible_jobs_work_queue WHERE tailored_resume_path IS NOT NULL AND applied_at IS NULL"
+            'SELECT COUNT(*) FROM eligible_jobs_work_queue WHERE tailored_resume_path IS '
+            'NOT NULL AND applied_at IS NULL'
         ).fetchone()[0]
 
         if ready == 0:
@@ -169,7 +190,9 @@ def apply(
         target = url or ""
 
         if not target:
-            console.print("[red]--gen requires --url to specify which job.[/red]")
+            console.print(
+                "[red]--gen requires --url to specify which job.[/red]",
+            )
             raise typer.Exit(code=1)
         prompt_file = gen_prompt(
             target,
@@ -180,10 +203,17 @@ def apply(
         )
 
         if not prompt_file:
-            console.print("[red]No matching job found for that URL.[/red]")
+            console.print(
+                "[red]No matching job found for that URL.[/red]",
+            )
             raise typer.Exit(code=1)
-        console.print(f"[green]Wrote prompt to:[/green] {prompt_file}")
-        console.print("[yellow]Portal password omitted; this file still contains personal data.[/yellow]")
+        console.print(
+            f"[green]Wrote prompt to:[/green] {prompt_file}",
+        )
+        console.print(
+            '[yellow]Portal password omitted; this file still contains personal '
+            'data.[/yellow]',
+        )
         console.print("\n[bold]Run manually:[/bold]")
         command = build_manual_command(
             agent=backend.name,
@@ -201,13 +231,19 @@ def apply(
         ok, detail = codex_login_ok()
 
         if not ok:
-            console.print(f"[yellow]Codex login status:[/yellow] {detail}")
+            console.print(
+                f"[yellow]Codex login status:[/yellow] {detail}",
+            )
 
     console.print("\n[bold blue]Launching Auto-Apply[/bold blue]")
-    console.print(f"  Limit:    {'unlimited' if limit is None else limit}")
+    console.print(
+        f"  Limit:    {'unlimited' if limit is None else limit}",
+    )
     console.print(f"  Workers:  {workers}")
     console.print(f"  Backend:  {backend.name}")
-    console.print(f"  Mode:     {'continuous' if continuous else 'batch'}")
+    console.print(
+        f"  Mode:     {'continuous' if continuous else 'batch'}",
+    )
     console.print(f"  Headless: {headless}")
     console.print(f"  Dry run:  {dry_run}")
     console.print(f"  Save page: {save_page}")
@@ -218,7 +254,9 @@ def apply(
 
     for handler in logging.getLogger().handlers:
         if isinstance(handler, RichHandler):
-            handler.setLevel(logging.INFO if show_log else logging.CRITICAL + 1)
+            handler.setLevel(
+                logging.INFO if show_log else logging.CRITICAL + 1,
+            )
 
     apply_main(
         limit=limit,

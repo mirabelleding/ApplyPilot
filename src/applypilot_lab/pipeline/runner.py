@@ -5,14 +5,22 @@ import logging
 import threading
 import time
 from datetime import datetime
+
+from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
+
+from applypilot_lab.pipeline.stages import (
+    _STAGE_RUNNERS,
+    _UPSTREAM,
+    STAGE_META,
+    STAGE_ORDER,
+    _resolve_stages,
+)
 from applypilot_lab.runtime.config import ensure_dirs, load_env
 from applypilot_lab.vacancies.storage.connection import get_connection
 from applypilot_lab.vacancies.storage.repository import get_stats
 from applypilot_lab.vacancies.storage.schema import init_db
-from applypilot_lab.pipeline.stages import STAGE_META, STAGE_ORDER, _STAGE_RUNNERS, _UPSTREAM, _resolve_stages
-from rich.console import Console
 
 log = logging.getLogger(__name__)
 console = Console()
@@ -28,7 +36,11 @@ class _StageTracker:
         self._results: dict[str, dict] = {}
         self._lock = threading.Lock()
 
-    def mark_done(self, stage: str, result: dict | None = None) -> None:
+    def mark_done(
+        self,
+        stage: str,
+        result: dict | None = None,
+    ) -> None:
         with self._lock:
             self._results[stage] = result or {"status": "ok"}
         self._events[stage].set()
@@ -46,7 +58,10 @@ class _StageTracker:
 
 _PENDING_SQL: dict[str, str] = {
     "enrich": "SELECT COUNT(*) FROM eligible_jobs_work_queue WHERE detail_scraped_at IS NULL",
-    "score":  "SELECT COUNT(*) FROM eligible_jobs_work_queue WHERE full_description IS NOT NULL AND fit_score IS NULL",
+    "score":  (
+        'SELECT COUNT(*) FROM eligible_jobs_work_queue WHERE full_description IS NOT '
+        'NULL AND fit_score IS NULL'
+    ),
     "tailor": (
         "SELECT COUNT(*) FROM eligible_jobs_work_queue WHERE fit_score >= ? "
         "AND full_description IS NOT NULL "
@@ -81,7 +96,10 @@ def _count_pending(stage: str, min_score: int = 7) -> int:
 
     if stage == "pdf":
         from pathlib import Path
-        rows = conn.execute("SELECT tailored_resume_path FROM eligible_jobs_work_queue WHERE tailored_resume_path LIKE '%.txt'")
+        rows = conn.execute(
+            'SELECT tailored_resume_path FROM eligible_jobs_work_queue WHERE '
+            "tailored_resume_path LIKE '%.txt'",
+        )
 
         return sum(
             (
@@ -132,6 +150,7 @@ def _run_stage_streaming(
         try:
             result = runner(**kwargs)
             tracker.mark_done(stage, result)
+
         except Exception as e:
             log.exception("Stage '%s' crashed", stage)
             tracker.mark_done(stage, {"status": f"error: {e}"})
@@ -146,6 +165,7 @@ def _run_stage_streaming(
     if stage == "score":
         from applypilot_lab.vacancies.scoring import pending_score_jobs
         kwargs["attempted"] = attempted
+
     elif stage == "enrich":
         from applypilot_lab.vacancies.enrichment.crawler import pending_detail_jobs
         kwargs["attempted"] = attempted
@@ -163,7 +183,9 @@ def _run_stage_streaming(
         upstream_done = upstream is None or tracker.is_done(upstream)
         pending = (
             len(pending_score_jobs(get_connection(), attempted))
-            if stage == "score" else len(pending_detail_jobs(get_connection(), attempted))
+            if stage == "score" else len(
+                pending_detail_jobs(get_connection(), attempted),
+            )
             if stage == "enrich" else _count_pending(stage, min_score)
         )
 
@@ -176,11 +198,18 @@ def _run_stage_streaming(
                     stage_errors += result.get("errors", 0)
 
                     if result.get("status", "").startswith("error:"):
-                        tracker.mark_done(stage, {**result, "passes": passes})
+                        tracker.mark_done(
+                            stage,
+                            {**result, "passes": passes},
+                        )
 
                         return
+
             except Exception as e:
-                log.error("Stage '%s' error (pass %d): %s", stage, passes, e)
+                log.error(
+                    "Stage '%s' error (pass %d): %s",
+                    stage, passes, e,
+                )
                 passes += 1
 
                 if stage in ("score", "enrich"):
@@ -204,10 +233,14 @@ def _run_stage_streaming(
     })
 
 
-def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
-                    validation_mode: str = "normal",
-                    sources: list[str] | None = None,
-                    discovery_workers: int | None = None) -> dict:
+def _run_sequential(
+    ordered: list[str],
+    min_score: int,
+    workers: int = 1,
+    validation_mode: str = "normal",
+    sources: list[str] | None = None,
+    discovery_workers: int | None = None,
+) -> dict:
     """Execute stages one at a time (original behavior)."""
     results: list[dict] = []
     errors: dict[str, str] = {}
@@ -216,8 +249,12 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
     for name in ordered:
         meta = STAGE_META[name]
         console.print(f"\n{'=' * 70}")
-        console.print(f"  [bold]STAGE: {name}[/bold] — {meta['desc']}")
-        console.print(f"  Started: {datetime.now().strftime('%H:%M:%S')}")
+        console.print(
+            f"  [bold]STAGE: {name}[/bold] — {meta['desc']}",
+        )
+        console.print(
+            f"  Started: {datetime.now().strftime('%H:%M:%S')}",
+        )
         console.print(f"{'=' * 70}")
 
         t0 = time.time()
@@ -231,7 +268,11 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
                 kwargs["validation_mode"] = validation_mode
 
             if name in ("discover", "enrich"):
-                kwargs["workers"] = (discovery_workers or workers) if name == "discover" else workers
+                kwargs["workers"] = (
+                    (discovery_workers or workers)
+                    if name == "discover"
+                    else workers
+                )
 
             if name == "discover":
                 kwargs["sources"] = sources
@@ -249,28 +290,44 @@ def _run_sequential(ordered: list[str], min_score: int, workers: int = 1,
             log.exception("Stage '%s' crashed", name)
             console.print(f"\n  [red]STAGE FAILED:[/red] {e}")
 
-        results.append({"stage": name, "status": status, "elapsed": elapsed})
+        results.append({
+            "stage": name,
+            "status": status,
+            "elapsed": elapsed,
+        })
 
         if status not in ("ok", "partial", "skipped"):
             errors[name] = status
 
-        console.print(f"\n  Stage '{name}' completed in {elapsed:.1f}s — {status}")
+        console.print(
+            f"\n  Stage '{name}' completed in {elapsed:.1f}s — {status}",
+        )
 
     total_elapsed = time.time() - pipeline_start
 
-    return {"stages": results, "errors": errors, "elapsed": total_elapsed}
+    return {
+        "stages": results,
+        "errors": errors,
+        "elapsed": total_elapsed,
+    }
 
 
-def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
-                   validation_mode: str = "normal",
-                   sources: list[str] | None = None,
-                   discovery_workers: int | None = None) -> dict:
+def _run_streaming(
+    ordered: list[str],
+    min_score: int,
+    workers: int = 1,
+    validation_mode: str = "normal",
+    sources: list[str] | None = None,
+    discovery_workers: int | None = None,
+) -> dict:
     """Execute stages concurrently with DB as conveyor belt."""
     tracker = _StageTracker()
     stop_event = threading.Event()
     pipeline_start = time.time()
 
-    console.print(f"\n  [bold cyan]STREAMING MODE[/bold cyan] — stages run concurrently")
+    console.print(
+        f"\n  [bold cyan]STREAMING MODE[/bold cyan] — stages run concurrently",
+    )
     console.print(f"  Poll interval: {_STREAM_POLL_INTERVAL}s\n")
 
     # Mark stages NOT in `ordered` as done so downstream doesn't wait for them
@@ -287,8 +344,14 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
         t = threading.Thread(
             target=_run_stage_streaming,
             args=(
-                name, tracker, stop_event, min_score,
-                (discovery_workers or workers) if name == "discover" else workers, validation_mode,
+                name, tracker, stop_event,
+                min_score,
+                (
+                    (discovery_workers or workers)
+                    if name == "discover"
+                    else workers
+                ),
+                validation_mode,
                 sources,
             ),
             name=f"stage-{name}",
@@ -306,8 +369,11 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
             console.print(
                 f"  [green]Completed:[/green] {name} ({elapsed:.1f}s)"
             )
+
     except KeyboardInterrupt:
-        console.print("\n[yellow]Interrupted — stopping stages...[/yellow]")
+        console.print(
+            "\n[yellow]Interrupted — stopping stages...[/yellow]",
+        )
         stop_event.set()
 
         for t in threads.values():
@@ -325,12 +391,20 @@ def _run_streaming(ordered: list[str], min_score: int, workers: int = 1,
         elapsed = time.time() - start_times.get(name, pipeline_start)
         status = r.get("status", "ok")
 
-        results.append({"stage": name, "status": status, "elapsed": elapsed})
+        results.append({
+            "stage": name,
+            "status": status,
+            "elapsed": elapsed,
+        })
 
         if status not in ("ok", "partial", "skipped"):
             errors[name] = status
 
-    return {"stages": results, "errors": errors, "elapsed": total_elapsed}
+    return {
+        "stages": results,
+        "errors": errors,
+        "elapsed": total_elapsed,
+    }
 
 
 def run_pipeline(
@@ -374,9 +448,18 @@ def run_pipeline(
     search = load_search_config()
     from applypilot_lab.runtime.infrastructure.rate_limit import configure_discovery
     configure_discovery(search)
+
     if discovery_workers is None:
-        discovery_workers = min(workers, search.get("discovery", {}).get("workers", 1))
-    enrichment_workers = workers if enrichment_workers is None else enrichment_workers
+        discovery_workers = min(
+            workers,
+            search.get("discovery", {}).get("workers", 1),
+        )
+    enrichment_workers = (
+        workers
+        if enrichment_workers is None
+        else enrichment_workers
+    )
+
     if min(discovery_workers, enrichment_workers) < 1:
         raise ValueError("worker counts must be positive")
 
@@ -394,14 +477,20 @@ def run_pipeline(
     console.print(f"  Stages:     {' -> '.join(ordered)}")
 
     if "discover" in ordered:
-        console.print(f"  Sources:    {', '.join(validate_sources(sources))}")
+        console.print(
+            f"  Sources:    {', '.join(validate_sources(sources))}",
+        )
 
     # Pre-run stats
     pre_stats = get_stats()
-    console.print(f"  DB:        {pre_stats['total']} jobs, {pre_stats['pending_detail']} pending enrichment")
+    console.print(
+        f"  DB:        {pre_stats['total']} jobs, {pre_stats['pending_detail']} pending enrichment",
+    )
 
     if dry_run:
-        console.print(f"\n  [yellow]DRY RUN[/yellow] — would execute ({mode}):")
+        console.print(
+            f"\n  [yellow]DRY RUN[/yellow] — would execute ({mode}):",
+        )
 
         for name in ordered:
             meta = STAGE_META[name]
@@ -462,7 +551,11 @@ def run_pipeline(
         )
 
         metric = stage_metrics.get(r["stage"])
-        count = str(final[metric] - pre_stats[metric]) if metric else "—"
+        count = (
+            str(final[metric] - pre_stats[metric])
+            if metric
+            else "—"
+        )
 
         summary.add_row(
             r["stage"],
@@ -483,7 +576,9 @@ def run_pipeline(
 
     # Final DB stats
     console.print(f"\n  [bold]DB Final State:[/bold]")
-    console.print(f"    Total jobs:     {final['total']} (source records)")
+    console.print(
+        f"    Total jobs:     {final['total']} (source records)",
+    )
     console.print(f"    Unique jobs:    {final['canonical_total']}")
     console.print(f"    Active jobs:    {final['active_vacancies']}")
     console.print(f"    Duplicate rows: {final['duplicate_records']}")

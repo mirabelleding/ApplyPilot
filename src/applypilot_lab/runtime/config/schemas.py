@@ -13,11 +13,16 @@ from pydantic import (
 )
 
 DISCOVERY_SOURCES = (
-    "jobspy", "workday", "greenhouse", "lever", "ashby", "smartextract",
+    "jobspy", "workday", "greenhouse",
+    "lever", "ashby", "smartextract",
 )
 ATS_SOURCES = ("greenhouse", "lever", "ashby")
-JOBSPY_SOURCES = ("linkedin", "indeed", "zip_recruiter", "glassdoor", "google", "bayt", "naukri",
-                  "bdjobs", "hellowork", "seek")
+JOBSPY_SOURCES = (
+    "linkedin", "indeed", "zip_recruiter",
+    "glassdoor", "google", "bayt",
+    "naukri",
+    "bdjobs", "hellowork", "seek",
+)
 NonEmpty = Annotated[str, Field(min_length=1)]
 Positive = Annotated[int, Field(gt=0)]
 Nonnegative = Annotated[int, Field(ge=0)]
@@ -63,7 +68,9 @@ class ScoreWeights(_Model):
     @model_validator(mode="after")
     def nonzero(self):
         if self.suitability + self.desirability <= 0:
-            raise ValueError("at least one scoring weight must be positive")
+            raise ValueError(
+                "at least one scoring weight must be positive",
+            )
 
         return self
 
@@ -90,10 +97,14 @@ class DiscoverySettings(_Model):
 
 
 class SearchConfig(_Model):
-    discovery: DiscoverySettings = Field(default_factory=DiscoverySettings)
+    discovery: DiscoverySettings = Field(
+        default_factory=DiscoverySettings,
+    )
     queries: list[Query] = Field(default_factory=list)
     locations: list[Location] = Field(default_factory=list)
-    sites: list[str] = Field(default_factory=lambda: ["indeed", "linkedin"])
+    sites: list[str] = Field(
+        default_factory=lambda: ["indeed", "linkedin"],
+    )
     defaults: SearchDefaults = Field(default_factory=SearchDefaults)
     tiers: list[Tier] | None = None
     location_labels: list[str] | None = None
@@ -104,7 +115,9 @@ class SearchConfig(_Model):
     workday_max_tier: Tier = 2
     workday_location_filter: bool = True
     include_remote: bool = True
-    ats_sources: list[str] = Field(default_factory=lambda: list(ATS_SOURCES))
+    ats_sources: list[str] = Field(
+        default_factory=lambda: list(ATS_SOURCES),
+    )
     ats_max_tier: Tier = 3
     ats_require_location: bool = True
     ats_remote_countries: list[str] = Field(default_factory=list)
@@ -112,7 +125,9 @@ class SearchConfig(_Model):
     ats_max_post_age_hours: Positive | None = None
     ats_missing_threshold: Positive = 2
     scoring: Scoring = Field(default_factory=Scoring)
-    location: ApplicationLocation = Field(default_factory=ApplicationLocation)
+    location: ApplicationLocation = Field(
+        default_factory=ApplicationLocation,
+    )
     glassdoor_location_map: dict[str, str] = Field(default_factory=dict)
     proxy: str | None = None
 
@@ -121,10 +136,17 @@ class SearchConfig(_Model):
     def valid_sites(cls, values):
         for value in values:
             if value in ATS_SOURCES:
-                raise ValueError(f"{value} belongs under ats_sources, not sites")
+                raise ValueError(
+                    f"{value} belongs under ats_sources, not sites",
+                )
 
             if value not in JOBSPY_SOURCES:
-                raise ValueError("unsupported JobSpy source; choose from " + ", ".join(JOBSPY_SOURCES))
+                raise ValueError(
+                    (
+                        "unsupported JobSpy source; choose from "
+                        + ", ".join(JOBSPY_SOURCES)
+                    ),
+                )
 
         return values
 
@@ -132,7 +154,9 @@ class SearchConfig(_Model):
     @classmethod
     def valid_ats_sources(cls, values):
         if any(value not in ATS_SOURCES for value in values):
-            raise ValueError("ATS sources must be greenhouse, lever or ashby")
+            raise ValueError(
+                "ATS sources must be greenhouse, lever or ashby",
+            )
 
         return values
 
@@ -169,7 +193,9 @@ class Compensation(_Model):
             or (lo is not None and not 0 <= lo <= mid)
             or (hi is not None and hi < mid)
         ):
-            raise ValueError("salary expectation must be within the nonnegative salary range")
+            raise ValueError(
+                "salary expectation must be within the nonnegative salary range",
+            )
 
         return self
 
@@ -243,8 +269,12 @@ class Availability(_Model):
 
 
 class EmploymentPreferences(_Model):
-    employment_types: list[str] = Field(default_factory=lambda: ["permanent"])
-    work_schedules: list[str] = Field(default_factory=lambda: ["full_time"])
+    employment_types: list[str] = Field(
+        default_factory=lambda: ["permanent"],
+    )
+    work_schedules: list[str] = Field(
+        default_factory=lambda: ["full_time"],
+    )
 
 
 class ProfileConfig(_Model):
@@ -258,11 +288,15 @@ class ProfileConfig(_Model):
     screening_answers: dict[str, Any] = Field(default_factory=dict)
     education_field_aliases: dict[str, list[str]] = Field(default_factory=dict)
     application_instructions: list[str] = Field(default_factory=list)
-    portal_credentials: PortalCredentials = Field(default_factory=PortalCredentials)
+    portal_credentials: PortalCredentials = Field(
+        default_factory=PortalCredentials,
+    )
     consent: Consent = Field(default_factory=Consent)
     eeo_voluntary: EEOVoluntary = Field(default_factory=EEOVoluntary)
     availability: Availability = Field(default_factory=Availability)
-    employment_preferences: EmploymentPreferences = Field(default_factory=EmploymentPreferences)
+    employment_preferences: EmploymentPreferences = Field(
+        default_factory=EmploymentPreferences,
+    )
 
 
 class Employer(_Model):
@@ -280,10 +314,16 @@ class EmployerRegistry(_Model):
         import re
 
         if any(
-            not re.fullmatch(r"[A-Za-z0-9_.-]+", slug) or slug in {".", ".."}
+            (
+                not re.fullmatch(r"[A-Za-z0-9_.-]+", slug)
+                or slug in {".", ".."}
+            )
             for slug in value
         ):
-            raise ValueError("board slugs must contain only letters, digits, dots, underscores and hyphens")
+            raise ValueError(
+                'board slugs must contain only letters, digits, dots, underscores and '
+                'hyphens',
+            )
 
         return value
 
@@ -295,14 +335,26 @@ class ExecutionSettings(_Model):
     poll_interval: Positive = 60
     apply_timeout: Positive = 600
     max_tool_calls: Positive = 120
-    window_size: Annotated[str, Field(pattern=r"^[1-9][0-9]*,[1-9][0-9]*$")] = "1024,768"
-    viewport: Annotated[str, Field(pattern=r"^[1-9][0-9]*x[1-9][0-9]*$")] = "1280x900"
+    window_size: Annotated[
+        str,
+        Field(pattern=r"^[1-9][0-9]*,[1-9][0-9]*$"),
+    ] = "1024,768"
+    viewport: Annotated[
+        str,
+        Field(pattern=r"^[1-9][0-9]*x[1-9][0-9]*$"),
+    ] = "1280x900"
 
 
-def validate_config(data: Any, model: type[BaseModel], label: str) -> dict:
+def validate_config(
+    data: Any,
+    model: type[BaseModel],
+    label: str,
+) -> dict:
     """Validate only; preserve supplied values without inserting defaults."""
+
     try:
         model.model_validate(data)
+
     except ValidationError as exc:
         # Pydantic's normal error string includes input values, potentially credentials.
         details = []
@@ -312,7 +364,10 @@ def validate_config(data: Any, model: type[BaseModel], label: str) -> dict:
             include_input=False,
             include_context=False,
         ):
-            loc = ".".join(str(part) for part in error["loc"]) or "root"
+            loc = (
+                ".".join(str(part) for part in error["loc"])
+                or "root"
+            )
             details.append(f"{loc}: {error['msg']}")
         raise ConfigError(f"{label}: " + "; ".join(details)) from None
 
@@ -325,6 +380,15 @@ def validate_sources(sources: list[str] | None) -> tuple[str, ...]:
     invalid = set(sources) - set(DISCOVERY_SOURCES)
 
     if invalid:
-        raise ConfigError("Unknown discovery source. Choose from " + ", ".join(DISCOVERY_SOURCES))
+        raise ConfigError(
+            (
+                "Unknown discovery source. Choose from "
+                + ", ".join(DISCOVERY_SOURCES)
+            ),
+        )
 
-    return tuple(source for source in DISCOVERY_SOURCES if source in sources)
+    return tuple(
+        source
+        for source in DISCOVERY_SOURCES
+        if source in sources
+    )

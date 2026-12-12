@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+
 class CodexLLMClient:
     """Thin wrapper that turns Codex CLI into an LLM provider."""
 
@@ -49,12 +50,18 @@ class CodexLLMClient:
 
             if not line:
                 continue
+
             try:
                 event = json.loads(line)
+
             except json.JSONDecodeError:
                 continue
 
-            item = event.get("item") if isinstance(event, dict) else None
+            item = (
+                event.get("item")
+                if isinstance(event, dict)
+                else None
+            )
 
             if not isinstance(item, dict):
                 continue
@@ -128,16 +135,21 @@ class CodexLLMClient:
             raise RuntimeError(
                 f"Codex request failed with exit code {proc.returncode}: {detail[:500]}"
             )
+
         finally:
             try:
                 last_message_path.unlink(missing_ok=True)
+
             except OSError:
                 pass
 
     def ask(self, prompt: str, **kwargs) -> str:
         """Convenience: single user prompt -> assistant response."""
 
-        return self.chat([{"role": "user", "content": prompt}], **kwargs)
+        return self.chat(
+            [{"role": "user", "content": prompt}],
+            **kwargs,
+        )
 
     def close(self) -> None:
         return None

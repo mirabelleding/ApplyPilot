@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from rich.table import Table
 
+
 def _render_score_distribution(
     title: str,
     distribution: list[tuple[int, int]],
@@ -33,6 +34,11 @@ def _render_score_distribution(
         table.add_row(str(score), str(count), bar)
 
     table.add_section()
-    table.add_row("Total", str(sum(counts.values())), "", style="bold")
+    table.add_row(
+        "Total",
+        str(sum(counts.values())),
+        "",
+        style="bold",
+    )
 
     return table

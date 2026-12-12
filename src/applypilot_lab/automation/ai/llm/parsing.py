@@ -19,14 +19,17 @@ def extract_scraping_json(text: str) -> dict:
         text = text.split("```")[1].split("```")[0]
     text = text.strip()
     text = re.sub(r'\\([^"\\\/bfnrtu])', r'\1', text)
+
     try:
         return json.loads(text)
+
     except json.JSONDecodeError:
         pass
 
     while text.endswith("}") or text.endswith("]"):
         try:
             return json.loads(text)
+
         except json.JSONDecodeError:
             text = text[:-1].rstrip()
     raise json.JSONDecodeError("Could not parse JSON", text, 0)
@@ -49,6 +52,7 @@ def extract_document_json(raw: str) -> dict:
     # Direct parse
     try:
         return json.loads(raw)
+
     except json.JSONDecodeError:
         pass
 
@@ -59,8 +63,10 @@ def extract_document_json(raw: str) -> dict:
 
             if part.startswith("json"):
                 part = part[4:].strip()
+
             try:
                 return json.loads(part)
+
             except json.JSONDecodeError:
                 continue
 
@@ -71,6 +77,7 @@ def extract_document_json(raw: str) -> dict:
     if start != -1 and end > start:
         try:
             return json.loads(raw[start:end + 1])
+
         except json.JSONDecodeError:
             pass
 

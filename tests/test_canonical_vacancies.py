@@ -1,10 +1,14 @@
 import sqlite3
 
 import pytest
-
 from applypilot_lab.runtime import config
-
-from applypilot_lab.vacancies.canonical import init_canonical_schema, is_current_work_item, refresh_canonical_jobs, resolve_target, url_key
+from applypilot_lab.vacancies.canonical import (
+    init_canonical_schema,
+    is_current_work_item,
+    refresh_canonical_jobs,
+    resolve_target,
+    url_key,
+)
 
 DIRECT = "https://job-boards.greenhouse.io/acme/jobs/123"
 ALIAS = "https://www.linkedin.com/jobs/view/123456789"
@@ -58,7 +62,9 @@ def test_migration_preserves_rows_and_existing_artifact():
     )
     refresh_canonical_jobs(c)
     assert (
-        c.execute("SELECT url,fit_score,tailored_resume_path FROM jobs_work_queue").fetchall()
+        c.execute(
+            "SELECT url,fit_score,tailored_resume_path FROM jobs_work_queue",
+        ).fetchall()
         ==[(ALIAS,8,"resume.pdf")]
     )
     assert c.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]==2
@@ -69,7 +75,10 @@ def test_migration_preserves_rows_and_existing_artifact():
     assert resolve_target(c,DIRECT)==ALIAS
     assert not is_current_work_item(c,DIRECT)
     refresh_canonical_jobs(c)
-    assert c.execute("SELECT COUNT(*) FROM job_aliases").fetchone()[0]==2
+    assert (
+        c.execute("SELECT COUNT(*) FROM job_aliases").fetchone()[0]
+        ==2
+    )
 
 
 def test_late_enrichment_and_review_preserve_identity():
@@ -119,12 +128,19 @@ def test_no_fuzzy_merging_or_generic_apply_url():
         c,
         "https://example.com/a",
         "https://example.com/careers/apply",
-    );add(c,"https://example.com/b","https://example.com/careers/apply")
+    );add(
+        c,
+        "https://example.com/b",
+        "https://example.com/careers/apply",
+    )
     refresh_canonical_jobs(c);assert (
         c.execute("SELECT COUNT(*) FROM canonical_vacancies").fetchone()[0]
         ==2
     )
-    assert resolve_target(c,"https://example.com/careers/apply") is None
+    assert (
+        resolve_target(c,"https://example.com/careers/apply")
+        is None
+    )
     assert (
         url_key("https://example.com/jobs/123?utm_source=x")
         ==url_key("https://example.com/jobs/123?utm_source=y")

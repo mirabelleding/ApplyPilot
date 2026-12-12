@@ -5,28 +5,22 @@ worker profile setup/cloning, and cross-platform process cleanup.
 """
 
 import json
-import socket
-from applypilot_lab.runtime.infrastructure.browser import BASE_CDP_PORT
-
 import logging
-
 import platform
-
 import shutil
-
+import socket
 import subprocess
-
 import threading
-
 import time
-
 from pathlib import Path
-
 from urllib.request import urlopen
 
 from applypilot_lab.runtime import config
-
-from applypilot_lab.runtime.infrastructure.security import private_append, private_directory
+from applypilot_lab.runtime.infrastructure.browser import BASE_CDP_PORT
+from applypilot_lab.runtime.infrastructure.security import (
+    private_append,
+    private_directory,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +32,7 @@ class ChromeStartupError(RuntimeError):
     pass
 
 from applypilot_lab.runtime.infrastructure.processes import _kill_process_tree
+
 
 def setup_worker_profile(worker_id: int) -> Path:
     """Create an isolated Chrome profile for a worker.
@@ -72,8 +67,10 @@ def setup_worker_profile(worker_id: int) -> Path:
     if source is None:
         source = config.get_chrome_user_data()
 
-    logger.info("[worker-%d] Copying Chrome profile from %s (first time setup)...",
-                worker_id, source.name)
+    logger.info(
+        "[worker-%d] Copying Chrome profile from %s (first time setup)...",
+        worker_id, source.name,
+    )
     private_directory(profile_dir)
 
     # Copy essential profile dirs -- skip caches and heavy transient data
@@ -89,17 +86,22 @@ def setup_worker_profile(worker_id: int) -> Path:
         if item.name in skip:
             continue
         dst = profile_dir / item.name
+
         try:
             if item.is_dir():
                 shutil.copytree(
-                    str(item), str(dst), dirs_exist_ok=True,
+                    str(item),
+                    str(dst),
+                    dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns(
-                        "Cache", "Code Cache", "GPUCache", "Service Worker",
+                        "Cache", "Code Cache", "GPUCache",
+                        "Service Worker",
                     ),
                 )
 
             else:
                 shutil.copy2(str(item), str(dst))
+
         except (PermissionError, OSError):
             pass  # skip locked files
 
@@ -125,8 +127,12 @@ def _suppress_restore_nag(profile_dir: Path) -> None:
         prefs.setdefault("password_manager", {})["saving_enabled"] = False
         prefs.setdefault("autofill", {})["profile_enabled"] = False
         prefs_file.write_text(json.dumps(prefs), encoding="utf-8")
+
     except Exception:
-        logger.debug("Could not patch Chrome preferences", exc_info=True)
+        logger.debug(
+            "Could not patch Chrome preferences",
+            exc_info=True,
+        )
 
 def wait_for_cdp(
     proc: subprocess.Popen,
@@ -217,11 +223,17 @@ class BrowserManager:
         # A port number is not proof of process ownership.
         for host in ("127.0.0.1", "::1"):
             try:
-                with socket.create_connection((host, port), timeout=0.25):
+                with socket.create_connection(
+                    (host, port),
+                    timeout=0.25,
+                ):
                     pass
+
             except OSError:
                 continue
-            raise ChromeStartupError(f"CDP port {port} is already occupied; close its owning process explicitly")
+            raise ChromeStartupError(
+                f"CDP port {port} is already occupied; close its owning process explicitly",
+            )
 
         # Patch preferences to suppress restore nag
         _suppress_restore_nag(profile_dir)
@@ -270,6 +282,7 @@ class BrowserManager:
                     stderr=subprocess.STDOUT,
                     **kwargs,
                 )
+
             except OSError as exc:
                 raise ChromeStartupError(
                     f"Could not launch Chrome: {exc}"
@@ -278,13 +291,20 @@ class BrowserManager:
         with self._chrome_lock:
             if self._closed:
                 _kill_process_tree(proc.pid)
-                raise ChromeStartupError("Run stopped during Chrome startup")
+                raise ChromeStartupError(
+                    "Run stopped during Chrome startup",
+                )
             self._chrome_procs[worker_id] = proc
 
         try:
             wait_for_cdp(proc, port)
+
         except ChromeStartupError:
-            self.cleanup_worker(worker_id, proc, port=port, graceful=False)
+            self.cleanup_worker(
+                worker_id, proc,
+                port=port,
+                graceful=False,
+            )
             logger.exception(
                 "[worker-%d] Chrome initialization failed. See %s",
                 worker_id,
@@ -301,21 +321,34 @@ class BrowserManager:
 
         return proc
 
-    def cleanup_worker(self, worker_id: int, process: subprocess.Popen | None,
-                       port: int | None = None, *, graceful: bool = True) -> None:
+    def cleanup_worker(
+        self,
+        worker_id: int,
+        process: subprocess.Popen | None,
+        port: int | None = None,
+        *,
+        graceful: bool = True,
+    ) -> None:
         """Close Chrome gracefully to persist cookies; force cleanup on failure."""
 
         if process and process.poll() is None:
             if graceful:
-                port = port if port is not None else BASE_CDP_PORT + worker_id
+                port = (
+                    port
+                    if port is not None
+                    else BASE_CDP_PORT + worker_id
+                )
+
                 try:
                     from playwright.sync_api import sync_playwright
 
                     with sync_playwright() as playwright:
                         browser = playwright.chromium.connect_over_cdp(
-                            f"http://127.0.0.1:{port}", timeout=5000,
+                            f"http://127.0.0.1:{port}",
+                            timeout=5000,
                         )
                         browser.new_browser_cdp_session().send("Browser.close")
+
                 except Exception:
                     # CDP can disconnect before acknowledging Browser.close.
                     logger.debug(
@@ -323,8 +356,10 @@ class BrowserManager:
                         worker_id,
                         exc_info=True,
                     )
+
                 try:
                     process.wait(timeout=5)
+
                 except subprocess.TimeoutExpired:
                     _kill_process_tree(process.pid)
 

@@ -20,6 +20,7 @@ def _valid_commit(value: object) -> str | None:
 
 def installed_git_commit() -> str | None:
     """Read PEP 610 VCS metadata for a direct Git installation."""
+
     try:
         raw = distribution(_DISTRIBUTION).read_text("direct_url.json")
         data = json.loads(raw) if raw else None
@@ -36,22 +37,32 @@ def installed_git_commit() -> str | None:
 
 def _git(root: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, text=True,
-        check=True, timeout=3,
+        ["git", *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=3,
     ).stdout.strip()
 
 
 def checkout_git_version(root: Path) -> str | None:
     """Return a full checkout commit and a dirty marker, if applicable."""
+
     if not (root / ".git").exists():
         return None
 
     try:
         commit = _valid_commit(_git(root, "rev-parse", "HEAD"))
+
         if commit is None:
             return None
 
-        dirty = _git(root, "status", "--porcelain", "--untracked-files=normal")
+        dirty = _git(
+            root, "status", "--porcelain",
+            "--untracked-files=normal",
+        )
+
         return f"{commit}-dirty" if dirty else commit
 
     except (OSError, subprocess.SubprocessError):
@@ -65,6 +76,7 @@ def git_version() -> str | None:
     from a different installation. Plain wheels may not record a Git revision.
     """
     root = Path(__file__).resolve().parents[4]
+
     if (root / ".git").exists():
         return checkout_git_version(root)
 

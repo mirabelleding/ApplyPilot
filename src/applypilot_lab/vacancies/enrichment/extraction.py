@@ -1,10 +1,14 @@
 """Extraction."""
 
-import logging
 import json
+import logging
 import time
+
 from applypilot_lab.automation.ai.llm import get_client
-from applypilot_lab.vacancies.enrichment.cleaning import clean_description, extract_main_content
+from applypilot_lab.vacancies.enrichment.cleaning import (
+    clean_description,
+    extract_main_content,
+)
 
 log = logging.getLogger(__name__)
 
@@ -16,10 +20,13 @@ def collect_detail_intelligence(page) -> dict:
     intel["page_title"] = page.title()
     intel["final_url"] = page.url
 
-    for el in page.query_selector_all('script[type="application/ld+json"]'):
+    for el in page.query_selector_all(
+        'script[type="application/ld+json"]',
+    ):
         try:
             data = json.loads(el.inner_text())
             intel["json_ld"].append(data)
+
         except Exception:
             pass
 
@@ -148,12 +155,15 @@ def extract_apply_url_deterministic(page) -> str | None:
                 tag = el.evaluate("el => el.tagName.toLowerCase()")
 
                 if tag == "button":
-                    parent_href = el.evaluate("el => el.parentElement?.querySelector('a')?.href || null")
+                    parent_href = el.evaluate(
+                        "el => el.parentElement?.querySelector('a')?.href || null",
+                    )
 
                     if parent_href:
                         return parent_href
 
                     return page.url
+
         except Exception:
             continue
 
@@ -168,6 +178,7 @@ def extract_apply_url_deterministic(page) -> str | None:
 
                 if href and href != "#" and "javascript:" not in href:
                     return href
+
     except Exception:
         pass
 
@@ -186,6 +197,7 @@ def extract_description_deterministic(page) -> str | None:
 
                 if len(text) >= 100:
                     return clean_description(text)
+
         except Exception:
             continue
 
@@ -223,8 +235,10 @@ def extract_with_llm(page, url: str) -> dict:
         return {"full_description": None, "application_url": None}
 
     title = ""
+
     try:
         title = page.title()
+
     except Exception:
         pass
 
@@ -241,7 +255,9 @@ def extract_with_llm(page, url: str) -> dict:
         elapsed = time.time() - t0
         log.info("LLM: %d chars in, %.1fs", len(prompt), elapsed)
 
-        from applypilot_lab.automation.ai.llm.parsing import extract_scraping_json as extract_json
+        from applypilot_lab.automation.ai.llm.parsing import (
+            extract_scraping_json as extract_json,
+        )
         result = extract_json(raw)
         desc = result.get("full_description")
         apply_url = result.get("application_url")
@@ -249,7 +265,11 @@ def extract_with_llm(page, url: str) -> dict:
         if desc:
             desc = clean_description(desc)
 
-        return {"full_description": desc, "application_url": apply_url}
+        return {
+            "full_description": desc,
+            "application_url": apply_url,
+        }
+
     except Exception as e:
         log.error("LLM ERROR: %s", e)
 

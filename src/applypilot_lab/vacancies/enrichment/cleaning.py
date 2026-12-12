@@ -1,12 +1,17 @@
 """Cleaning."""
 
 import re
+
 from bs4 import BeautifulSoup
+
 
 def extract_main_content(page) -> str:
     """Extract the main content area, stripped of navigation noise."""
 
-    for sel in ["main", "article", '[role="main"]', "#content", ".content"]:
+    for sel in [
+        "main", "article", '[role="main"]',
+        "#content", ".content",
+    ]:
         try:
             el = page.query_selector(sel)
 
@@ -18,6 +23,7 @@ def extract_main_content(page) -> str:
 
                     if len(html) < 50000:
                         return clean_content_html(html)
+
         except Exception:
             continue
 
@@ -31,6 +37,7 @@ def extract_main_content(page) -> str:
         """)
 
         return clean_content_html(html[:50000])
+
     except Exception:
         return ""
 
@@ -39,7 +46,9 @@ def clean_content_html(html: str) -> str:
     """Clean detail page HTML for LLM consumption."""
     soup = BeautifulSoup(html, "html.parser")
 
-    for tag in soup.select("script, style, noscript, svg, iframe, nav, header, footer"):
+    for tag in soup.select(
+        "script, style, noscript, svg, iframe, nav, header, footer",
+    ):
         tag.decompose()
 
     for tag in soup.find_all(True):
@@ -47,15 +56,23 @@ def clean_content_html(html: str) -> str:
 
         for attr, val in list(tag.attrs.items()):
             if attr in (
-                "id", "href", "class", "role", "aria-label", "data-testid",
+                "id", "href", "class",
+                "role", "aria-label", "data-testid",
                 "name", "for", "type",
             ):
                 if attr == "class":
-                    classes = val if isinstance(val, list) else val.split()
+                    classes = (
+                        val
+                        if isinstance(val, list)
+                        else val.split()
+                    )
                     kept = [
                         c
                         for c in classes
-                        if len(c) < 30 and not re.match(r"^[a-z]{1,2}-\d+$", c)
+                        if len(c) < 30 and not re.match(
+                            r"^[a-z]{1,2}-\d+$",
+                            c,
+                        )
                     ]
 
                     if kept:

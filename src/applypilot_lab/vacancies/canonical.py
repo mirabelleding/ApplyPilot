@@ -12,8 +12,16 @@ _JOB_ID = re.compile(
     re.I,
 )
 _JOB_SEGMENTS = {
-    "job", "jobs", "posting", "postings", "requisition", "requisitions",
-    "vacancy", "vacancies", "position", "positions",
+    "job",
+    "jobs",
+    "posting",
+    "postings",
+    "requisition",
+    "requisitions",
+    "vacancy",
+    "vacancies",
+    "position",
+    "positions",
 }
 
 
@@ -26,6 +34,7 @@ def url_key(url):
 
     if ats:
         return "ats:" + ats
+
     try:
         p = urlsplit(url)
         host = (p.hostname or "").casefold()
@@ -37,6 +46,7 @@ def url_key(url):
             or p.password
         ):
             return None
+
     except ValueError:
         return None
     parts = [part for part in p.path.split("/") if part]
@@ -64,7 +74,10 @@ def url_key(url):
         )
 
     if not any(
-        parts[i].casefold() in _JOB_SEGMENTS and _JOB_ID.fullmatch(parts[i+1])
+        (
+            parts[i].casefold() in _JOB_SEGMENTS
+            and _JOB_ID.fullmatch(parts[i+1])
+        )
         for i in range(len(parts)-1)
     ):
         return None
@@ -100,7 +113,9 @@ def candidate_keys(row):
         # A possibly mis-extracted apply URL must not merge two distinct ATS jobs.
         return {own}
 
-    return {key for key in (own,apply) if key} or {"row:" + row["url"]}
+    return {key for key in (own,apply) if key} or {
+        "row:" + row["url"],
+    }
 
 
 def _key_rank(key):
@@ -132,8 +147,11 @@ def _representative_rank(row):
         -int(bool(row.get("tailored_resume_path"))),
         -int(row.get("fit_score") is not None),
         -int(bool(row.get("full_description"))),
-        -int(bool(row.get("ats_provider") or ats_identity(row["url"]))),
-        row.get("discovered_at") or "9999", row["url"],
+        -int(
+            bool(row.get("ats_provider") or ats_identity(row["url"])),
+        ),
+        row.get("discovered_at") or "9999",
+        row["url"],
     )
 
 
@@ -144,18 +162,27 @@ def init_canonical_schema(conn):
         is_active INTEGER NOT NULL CHECK(is_active IN (0,1)), alias_count INTEGER NOT NULL)""")
     conn.execute("""CREATE TABLE IF NOT EXISTS job_aliases (
         url TEXT PRIMARY KEY, canonical_id TEXT NOT NULL REFERENCES canonical_vacancies(canonical_id))""")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_job_aliases_identity ON job_aliases(canonical_id)")
-    conn.execute("CREATE TABLE IF NOT EXISTS canonical_sync (id INTEGER PRIMARY KEY CHECK(id=1), dirty INTEGER NOT NULL)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_job_aliases_identity ON job_aliases(canonical_id)",
+    )
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS canonical_sync (id INTEGER PRIMARY KEY CHECK(id=1), '
+        'dirty INTEGER NOT NULL)',
+    )
     conn.execute("INSERT OR IGNORE INTO canonical_sync VALUES (1,1)")
     conn.execute("""CREATE VIEW IF NOT EXISTS jobs_work_queue AS
         SELECT j.*, c.canonical_id FROM jobs AS j
         JOIN canonical_vacancies AS c ON j.url=c.representative_url WHERE c.is_active=1""")
 
-    for action, name in (("INSERT", "insert"), ("DELETE", "delete"),
-                         (
-                             "UPDATE OF url, application_url, ats_provider, is_active, last_checked_at, apply_status, applied_at, apply_attempts, apply_error, full_description",
-                             "update",
-                         )):
+    for action, name in (
+        ("INSERT", "insert"),
+        ("DELETE", "delete"),
+        (
+            'UPDATE OF url, application_url, ats_provider, is_active, last_checked_at, '
+            'apply_status, applied_at, apply_attempts, apply_error, full_description',
+            "update",
+        ),
+    ):
         conn.execute(f"""CREATE TRIGGER IF NOT EXISTS canonical_dirty_{name} AFTER {action} ON jobs
             BEGIN UPDATE canonical_sync SET dirty=1 WHERE id=1; END""")
     # A newly produced artifact on the current representative cannot change its rank.
@@ -189,7 +216,11 @@ def _groups(rows):
                 if a == b:
                     continue
 
-                if ats_keys[a] and ats_keys[b] and ats_keys[a] != ats_keys[b]:
+                if (
+                    ats_keys[a]
+                    and ats_keys[b]
+                    and ats_keys[a] != ats_keys[b]
+                ):
                     continue
                 parents[b] = a
                 ats_keys[a] |= ats_keys[b]
@@ -211,13 +242,18 @@ def refresh_canonical_jobs(conn):
 
     if owns:
         conn.execute("BEGIN IMMEDIATE")
+
     try:
-        if not conn.execute("SELECT dirty FROM canonical_sync WHERE id=1").fetchone()[0]:
+        if not conn.execute(
+            "SELECT dirty FROM canonical_sync WHERE id=1",
+        ).fetchone()[0]:
             if owns:
                 conn.commit()
 
             return
-        cursor = conn.execute("SELECT * FROM jobs WHERE url IS NOT NULL ORDER BY url")
+        cursor = conn.execute(
+            "SELECT * FROM jobs WHERE url IS NOT NULL ORDER BY url",
+        )
         names = [column[0] for column in cursor.description]
         rows = [dict(zip(names,row)) for row in cursor.fetchall()]
         vacancies, aliases = [], []
@@ -235,8 +271,13 @@ def refresh_canonical_jobs(conn):
                 if r.get("ats_provider") and r.get("last_checked_at")
             ]
             # A confirmed ATS snapshot is authoritative over an aggregator's unknown status.
-            active = any(r.get("is_active",1) for r in (checked or members))
-            vacancies.append((identity,rep["url"],int(active),len(members)))
+            active = any(
+                r.get("is_active",1)
+                for r in (checked or members)
+            )
+            vacancies.append(
+                (identity,rep["url"],int(active),len(members)),
+            )
             aliases.extend((r["url"],identity) for r in members)
         conn.execute("DELETE FROM job_aliases")
         conn.execute("DELETE FROM canonical_vacancies")
@@ -244,11 +285,15 @@ def refresh_canonical_jobs(conn):
             "INSERT INTO canonical_vacancies VALUES (?,?,?,?)",
             vacancies,
         )
-        conn.executemany("INSERT INTO job_aliases VALUES (?,?)",aliases)
+        conn.executemany(
+            "INSERT INTO job_aliases VALUES (?,?)",
+            aliases,
+        )
         conn.execute("UPDATE canonical_sync SET dirty=0 WHERE id=1")
 
         if owns:
             conn.commit()
+
     except BaseException:
         if owns:
             conn.rollback()

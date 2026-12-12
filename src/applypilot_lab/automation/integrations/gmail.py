@@ -10,8 +10,10 @@ from applypilot_lab.runtime.config import (
     GMAIL_TOKEN_PATH,
     load_profile,
 )
-
-from applypilot_lab.runtime.infrastructure.security import private_directory, private_write_text
+from applypilot_lab.runtime.infrastructure.security import (
+    private_directory,
+    private_write_text,
+)
 
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.readonly"
@@ -40,6 +42,7 @@ def get_gmail_service(*, interactive: bool = False):
                 str(GMAIL_TOKEN_PATH),
                 SCOPES,
             )
+
         except (ValueError, OSError):
             if not interactive:
                 raise GmailAuthorizationRequired("Gmail authorization required.") from None
@@ -47,10 +50,15 @@ def get_gmail_service(*, interactive: bool = False):
     changed = False
 
     if not credentials or not credentials.valid:
-        if credentials and credentials.expired and credentials.refresh_token:
+        if (
+            credentials
+            and credentials.expired
+            and credentials.refresh_token
+        ):
             try:
                 credentials.refresh(Request())
                 changed = True
+
             except RefreshError:
                 credentials = None
 

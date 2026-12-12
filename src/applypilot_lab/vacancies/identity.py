@@ -4,15 +4,20 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs, urlsplit
 
-_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+_UUID = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+    re.I,
+)
 
 
 def ats_identity(url: str | None) -> str | None:
     if not url:
         return None
+
     try:
         parsed = urlsplit(url)
         host = (parsed.hostname or "").casefold()
+
     except ValueError:
         return None
 
@@ -26,7 +31,11 @@ def ats_identity(url: str | None) -> str | None:
         "boards.eu.greenhouse.io",
         "job-boards.eu.greenhouse.io",
     }:
-        if len(parts) >= 3 and parts[1] == "jobs" and parts[2].isdigit():
+        if (
+            len(parts) >= 3
+            and parts[1] == "jobs"
+            and parts[2].isdigit()
+        ):
             region = "eu" if ".eu." in host else "global"
 
             return f"greenhouse:{region}:{parts[0].casefold()}:{parts[2]}"
@@ -38,7 +47,10 @@ def ats_identity(url: str | None) -> str | None:
             and parts[1] == "job_app"
         ):
             query = parse_qs(parsed.query)
-            slug, job_id = query.get("for", [""])[0], query.get("token", [""])[0]
+            slug, job_id = query.get("for", [""])[0], query.get(
+                "token",
+                [""],
+            )[0]
 
             if slug and job_id.isdigit():
                 region = "eu" if ".eu." in host else "global"
@@ -46,7 +58,11 @@ def ats_identity(url: str | None) -> str | None:
                 return f"greenhouse:{region}:{slug.casefold()}:{job_id}"
 
     if (
-        host in {"jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com"}
+        host in {
+            "jobs.lever.co",
+            "jobs.eu.lever.co",
+            "jobs.ashbyhq.com",
+        }
         and len(parts) >= 2
         and _UUID.fullmatch(parts[1])
     ):

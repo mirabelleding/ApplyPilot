@@ -4,11 +4,13 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+
+from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
+
 from applypilot_lab.runtime.config import ENV_PATH
 from applypilot_lab.runtime.infrastructure.security import private_write_text
-from rich.console import Console
 
 console = Console()
 
@@ -42,7 +44,10 @@ def _setup_ai_features() -> None:
     ))
 
     if not Confirm.ask("Enable AI-powered job scoring?", default=True):
-        console.print("[dim]Discovery-only mode. You can configure AI later with [bold]applypilot init[/bold].[/dim]")
+        console.print(
+            '[dim]Discovery-only mode. You can configure AI later with [bold]applypilot '
+            'init[/bold].[/dim]',
+        )
 
         return
 
@@ -59,7 +64,9 @@ def _setup_ai_features() -> None:
     env_lines = ["# ApplyPilot configuration", ""]
 
     if provider == "gemini":
-        api_key = Prompt.ask("Gemini API key (from aistudio.google.com)")
+        api_key = Prompt.ask(
+            "Gemini API key (from aistudio.google.com)",
+        )
         model = Prompt.ask("Model", default="gemini-2.0-flash")
         env_lines.append("LLM_PROVIDER=gemini")
         env_lines.append(f"GEMINI_API_KEY={api_key}")
@@ -87,25 +94,34 @@ def _setup_ai_features() -> None:
         env_lines.append("LLM_PROVIDER=codex")
         env_lines.append(f"LLM_MODEL={model}")
         console.print(
-            "[yellow]Codex selected.[/yellow] This configures scoring, tailoring, and cover letters."
+            '[yellow]Codex selected.[/yellow] This configures scoring, tailoring, and '
+            'cover letters.'
         )
         ok, detail = _check_codex_login()
 
         if ok:
-            console.print(f"[green]Codex login detected.[/green] {detail}")
+            console.print(
+                f"[green]Codex login detected.[/green] {detail}",
+            )
 
         else:
-            console.print(f"[yellow]Codex is not logged in yet.[/yellow] {detail}")
+            console.print(
+                f"[yellow]Codex is not logged in yet.[/yellow] {detail}",
+            )
 
             if Confirm.ask("Run `codex login` now?", default=True):
                 subprocess.run(["codex", "login"], check=False)
                 ok, detail = _check_codex_login()
 
                 if ok:
-                    console.print(f"[green]Codex login detected.[/green] {detail}")
+                    console.print(
+                        f"[green]Codex login detected.[/green] {detail}",
+                    )
 
                 else:
-                    console.print(f"[yellow]Codex login still missing.[/yellow] {detail}")
+                    console.print(
+                        f"[yellow]Codex login still missing.[/yellow] {detail}",
+                    )
 
     tailor_resume = Confirm.ask(
         "Enable resume tailoring?",
@@ -121,7 +137,9 @@ def _setup_ai_features() -> None:
             key, value = line.split("=", 1)
             _set_env_var(key, value)
 
-    console.print(f"[green]AI configuration saved to {ENV_PATH}[/green]")
+    console.print(
+        f"[green]AI configuration saved to {ENV_PATH}[/green]",
+    )
 
 
 from applypilot_lab.runtime.config import codex_login_status as _check_codex_login
@@ -135,8 +153,14 @@ def _setup_auto_apply() -> None:
         "using Claude Code or Codex as the browser agent."
     ))
 
-    if not Confirm.ask("Enable autonomous job applications?", default=True):
-        console.print("[dim]You can apply manually using the tailored resumes ApplyPilot generates.[/dim]")
+    if not Confirm.ask(
+        "Enable autonomous job applications?",
+        default=True,
+    ):
+        console.print(
+            '[dim]You can apply manually using the tailored resumes ApplyPilot '
+            'generates.[/dim]',
+        )
 
         return
 
@@ -153,7 +177,11 @@ def _setup_auto_apply() -> None:
 
     default_agent = (
         os.environ.get("APPLYPILOT_AGENT")
-        or ("claude" if "claude" in agent_choices else agent_choices[0])
+        or ((
+            "claude"
+            if "claude" in agent_choices
+            else agent_choices[0]
+        ))
     )
 
     if default_agent not in agent_choices:
@@ -180,10 +208,14 @@ def _setup_auto_apply() -> None:
         ok, detail = _check_codex_login()
 
         if ok:
-            console.print(f"[green]Codex login detected.[/green] {detail}")
+            console.print(
+                f"[green]Codex login detected.[/green] {detail}",
+            )
 
         else:
-            console.print(f"[yellow]Codex is not logged in yet.[/yellow] {detail}")
+            console.print(
+                f"[yellow]Codex is not logged in yet.[/yellow] {detail}",
+            )
 
             if Confirm.ask("Run `codex login` now?", default=True):
                 subprocess.run(["codex", "login"], check=False)
@@ -200,9 +232,14 @@ def _setup_auto_apply() -> None:
             )
 
     # Optional: CapSolver for CAPTCHAs
-    console.print("\n[dim]Some job sites use CAPTCHAs. CapSolver can handle them automatically.[/dim]")
+    console.print(
+        "\n[dim]Some job sites use CAPTCHAs. CapSolver can handle them automatically.[/dim]",
+    )
 
-    if Confirm.ask("Configure CapSolver API key? (optional)", default=False):
+    if Confirm.ask(
+        "Configure CapSolver API key? (optional)",
+        default=False,
+    ):
         capsolver_key = Prompt.ask("CapSolver API key", password=True)
 
         # Append to existing .env or create
@@ -210,11 +247,22 @@ def _setup_auto_apply() -> None:
             existing = ENV_PATH.read_text(encoding="utf-8")
 
             if "CAPSOLVER_API_KEY" not in existing:
-                private_write_text(ENV_PATH, existing.rstrip() + f"\nCAPSOLVER_API_KEY={capsolver_key}\n")
+                private_write_text(
+                    ENV_PATH,
+                    (
+                        existing.rstrip()
+                        + f"\nCAPSOLVER_API_KEY={capsolver_key}\n"
+                    ),
+                )
 
         else:
-            private_write_text(ENV_PATH, f"# ApplyPilot configuration\nCAPSOLVER_API_KEY={capsolver_key}\n")
+            private_write_text(
+                ENV_PATH,
+                f"# ApplyPilot configuration\nCAPSOLVER_API_KEY={capsolver_key}\n",
+            )
         console.print("[green]CapSolver key saved.[/green]")
 
     else:
-        console.print("[dim]Skipped. Add CAPSOLVER_API_KEY to .env later if needed.[/dim]")
+        console.print(
+            "[dim]Skipped. Add CAPSOLVER_API_KEY to .env later if needed.[/dim]",
+        )

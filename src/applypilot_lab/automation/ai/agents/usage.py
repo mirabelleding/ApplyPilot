@@ -78,7 +78,11 @@ def is_usage_exhausted(backend: str, event: dict) -> bool:
     if backend == "codex" and kind in {"error", "turn.failed"}:
         detail = _error_text(event)
 
-    elif backend == "claude" and kind == "result" and event.get("is_error"):
+    elif (
+        backend == "claude"
+        and kind == "result"
+        and event.get("is_error")
+    ):
         detail = "\n".join(
             _error_text(event.get(key))
             for key in ("error", "errors", "result")
@@ -95,7 +99,8 @@ def is_usage_exhausted_line(line: str) -> bool:
     line = line.strip()
 
     if not re.match(
-        r"^(?:error\b|fatal\b|you(?:['’]ve| have| exceeded)\b|usage[_ -]limit\b|insufficient_quota\b)",
+        "^(?:error\\b|fatal\\b|you(?:['’]ve| have| exceeded)\\b|usage[_ "
+        '-]limit\\b|insufficient_quota\\b)',
         line, re.I,
     ):
         return False
@@ -113,4 +118,7 @@ _READ_ONLY_BROWSER_TOOLS = frozenset({
 def may_have_submitted(server: str, tool: str) -> bool:
     """Be conservative about actions that could submit an application."""
 
-    return server == "playwright" and tool not in _READ_ONLY_BROWSER_TOOLS
+    return (
+        server == "playwright"
+        and tool not in _READ_ONLY_BROWSER_TOOLS
+    )

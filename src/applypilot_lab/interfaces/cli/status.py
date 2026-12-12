@@ -2,19 +2,21 @@
 from __future__ import annotations
 
 import typer
+from rich import get_console
 from rich.columns import Columns
 from rich.table import Table
-from applypilot_lab.runtime import config
+
 from applypilot_lab.interfaces.cli.bootstrap import _bootstrap
 from applypilot_lab.interfaces.ui.statistics import _render_score_distribution
-from rich import get_console
+from applypilot_lab.runtime import config
 
 console = get_console()
 
 
 def status(
     show_sources: bool = typer.Option(
-        False, "--show-sources", help="Display job counts by discovery source."
+        False, "--show-sources",
+        help="Display job counts by discovery source.",
     ),
     min_score: int = typer.Option(
         7, "--min-score",
@@ -24,8 +26,8 @@ def status(
     """Show pipeline statistics from the database."""
     _bootstrap()
 
-    from applypilot_lab.vacancies.storage.repository import get_stats
     from applypilot_lab.automation.learning.memory import count_open_issues
+    from applypilot_lab.vacancies.storage.repository import get_stats
 
     stats = get_stats(min_score=min_score)
 
@@ -40,10 +42,20 @@ def status(
     summary.add_column("Metric", min_width=24)
     summary.add_column("Count", width=8, justify="right")
 
-    summary.add_row("Discovery & Enrichment", "", style="bold sky_blue2")
+    summary.add_row(
+        "Discovery & Enrichment",
+        "",
+        style="bold sky_blue2",
+    )
     summary.add_row("Total jobs discovered", str(stats["total"]))
-    summary.add_row("With full description", str(stats["with_description"]))
-    summary.add_row("Pending enrichment", str(stats["pending_detail"]))
+    summary.add_row(
+        "With full description",
+        str(stats["with_description"]),
+    )
+    summary.add_row(
+        "Pending enrichment",
+        str(stats["pending_detail"]),
+    )
     summary.add_row(
         "Enrichment errors",
         f"[red]{stats['detail_errors']}[/red]",
@@ -62,7 +74,10 @@ def status(
             f"Pending tailoring ({min_score}+)",
             str(stats["untailored_eligible"]),
         )
-        summary.add_row("Cover letters", str(stats["with_cover_letter"]))
+        summary.add_row(
+            "Cover letters",
+            str(stats["with_cover_letter"]),
+        )
 
     summary.add_section()
     summary.add_row("Applications", "", style="bold sky_blue2")
@@ -81,11 +96,19 @@ def status(
     for status, count in stats["application_counts"].items():
         label = status.replace("_", " ").capitalize()
         colour = status_colours.get(status)
-        value = f"[{colour}]{count}[/{colour}]" if colour else str(count)
+        value = (
+            f"[{colour}]{count}[/{colour}]"
+            if colour
+            else str(count)
+        )
         summary.add_row(label, value)
 
     open_issues = count_open_issues()
-    issue_count = "[dim]N/A[/dim]" if open_issues is None else str(open_issues)
+    issue_count = (
+        "[dim]N/A[/dim]"
+        if open_issues is None
+        else str(open_issues)
+    )
 
     if open_issues:
         issue_count = f"[tan]{open_issues}[/tan]"

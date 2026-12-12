@@ -1,7 +1,6 @@
 """Outcomes."""
 
 
-
 REVIEW_REASONS = {
     "login_issue",
     "account_required",

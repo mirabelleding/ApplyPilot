@@ -4,37 +4,78 @@ from unittest.mock import Mock
 
 from applypilot_lab.automation.ai.agents.events.claude import ClaudeParser
 from applypilot_lab.automation.ai.agents.events.codex import CodexParser
-from applypilot_lab.automation.ai.agents.events.models import MessageEvent, QuotaEvent, SubmissionRiskEvent, ToolEvent, UsageEvent
-from applypilot_lab.automation.ai.llm.parsing import extract_document_json, extract_scraping_json
+from applypilot_lab.automation.ai.agents.events.models import (
+    MessageEvent,
+    QuotaEvent,
+    SubmissionRiskEvent,
+    ToolEvent,
+    UsageEvent,
+)
+from applypilot_lab.automation.ai.agents.usage import TokenUsage
+from applypilot_lab.automation.ai.llm.parsing import (
+    extract_document_json,
+    extract_scraping_json,
+)
 from applypilot_lab.automation.apply.execution import chrome
 from applypilot_lab.interfaces.ui.application import ApplicationDashboard
-from applypilot_lab.automation.ai.agents.usage import TokenUsage
 
 
 def test_codex_started_tool_marks_submission_risk():
-    events = list(CodexParser().parse({"type": "item.started", "item": {
-        "type": "mcp_tool_call", "server": "playwright", "tool": "browser_click"}}))
+    events = list(CodexParser().parse({
+        "type": "item.started",
+        "item": {
+            "type": "mcp_tool_call",
+            "server": "playwright",
+            "tool": "browser_click",
+        },
+    }))
     assert events == [SubmissionRiskEvent()]
 
 
 def test_codex_quota_is_not_a_message():
-    events = list(CodexParser().parse({"type": "error", "message": "usage_limit_exceeded"}))
+    events = list(
+        CodexParser().parse({
+            "type": "error",
+            "message": "usage_limit_exceeded",
+        }),
+    )
     assert isinstance(events[0], UsageEvent)
     assert isinstance(events[1], QuotaEvent)
 
 
 def test_claude_simplify_does_not_mark_submission_risk():
-    events = list(ClaudeParser().parse({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "name": "mcp__simplify__autofill", "id": "tool-1", "input": {}}]}}))
+    events = list(ClaudeParser().parse({
+        "type": "assistant",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "name": "mcp__simplify__autofill",
+                    "id": "tool-1",
+                    "input": {},
+                },
+            ],
+        },
+    }))
     assert isinstance(events[0], ToolEvent)
     assert events[0].mcp_calls == 1
     assert not events[0].submission_possible
 
 
 def test_claude_final_message_and_usage():
-    events = list(ClaudeParser().parse({"type": "result", "result": "RESULT:APPLIED", "usage": {"input_tokens": 9}}))
+    events = list(
+        ClaudeParser().parse({
+            "type": "result",
+            "result": "RESULT:APPLIED",
+            "usage": {"input_tokens": 9},
+        }),
+    )
     assert isinstance(events[0], UsageEvent) and events[0].terminal
-    assert events[1] == MessageEvent("RESULT:APPLIED", final=True, write_log=False)
+    assert events[1] == MessageEvent(
+        "RESULT:APPLIED",
+        final=True,
+        write_log=False,
+    )
 
 
 def test_dashboard_instances_are_independent():
@@ -59,12 +100,22 @@ def test_browser_cleanup_only_terminates_owned_processes(monkeypatch):
 
 
 def test_parsing_modes_retain_distinct_recovery_strategies():
-    assert extract_scraping_json('<think>analysis</think>{"value": 1}') == {"value": 1}
-    assert extract_document_json('prefix {"value": 2} suffix') == {"value": 2}
+    assert extract_scraping_json(
+        '<think>analysis</think>{"value": 1}',
+    ) == {
+        "value": 1,
+    }
+    assert extract_document_json('prefix {"value": 2} suffix') == {
+        "value": 2,
+    }
 
 
 def test_application_session_is_not_a_monolithic_function():
     from applypilot_lab.automation.apply.execution import session
-    tree = ast.parse(Path(session.__file__).read_text(encoding="utf-8"))
-    run_job = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "run_job")
+    tree = ast.parse(
+        Path(session.__file__).read_text(encoding="utf-8"),
+    )
+    run_job = next(node for node in tree.body if isinstance(
+        node, ast.FunctionDef,
+    ) and node.name == "run_job")
     assert run_job.end_lineno - run_job.lineno + 1 < 200

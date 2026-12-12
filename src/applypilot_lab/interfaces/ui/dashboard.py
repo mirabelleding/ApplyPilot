@@ -32,7 +32,11 @@ def generate_dashboard(output_path: str | None = None) -> str:
     Returns:
         Absolute path to the generated HTML file.
     """
-    out = Path(output_path) if output_path else APP_DIR / "dashboard.html"
+    out = (
+        Path(output_path)
+        if output_path
+        else APP_DIR / "dashboard.html"
+    )
 
     conn = get_connection()
 
@@ -179,7 +183,11 @@ def generate_dashboard(output_path: str | None = None) -> str:
         reasoning_raw = j["score_reasoning"] or ""
         reasoning_lines = reasoning_raw.split("\n")
         keywords = reasoning_lines[0][:120] if reasoning_lines else ""
-        reasoning = reasoning_lines[1][:200] if len(reasoning_lines) > 1 else ""
+        reasoning = (
+            reasoning_lines[1][:200]
+            if len(reasoning_lines) > 1
+            else ""
+        )
 
         desc_preview = escape(j["full_description"] or "")[:300]
         full_desc_html = escape(j["full_description"] or "").replace(
@@ -193,10 +201,14 @@ def generate_dashboard(output_path: str | None = None) -> str:
         )
 
         if salary:
-            meta_parts.append(f'<span class="meta-tag salary">{salary}</span>')
+            meta_parts.append(
+                f'<span class="meta-tag salary">{salary}</span>',
+            )
 
         if location:
-            meta_parts.append(f'<span class="meta-tag location">{location[:40]}</span>')
+            meta_parts.append(
+                f'<span class="meta-tag location">{location[:40]}</span>',
+            )
         meta_html = " ".join(meta_parts)
 
         apply_html = ""

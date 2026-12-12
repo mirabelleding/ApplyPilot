@@ -9,14 +9,26 @@ from urllib.parse import urlsplit
 
 from applypilot_lab.vacancies.identity import canonical_job_identity
 
-_AGGREGATORS = {"indeed.com", "indeed.ca", "linkedin.com", "glassdoor.com", "glassdoor.ca",
-                "ziprecruiter.com", "google.com", "jobbank.gc.ca", "careerjet.ca"}
+_AGGREGATORS = {
+    "indeed.com",
+    "indeed.ca",
+    "linkedin.com",
+    "glassdoor.com",
+    "glassdoor.ca",
+    "ziprecruiter.com",
+    "google.com",
+    "jobbank.gc.ca",
+    "careerjet.ca",
+}
 _VERIFICATION = re.compile(
     r"\b(?:verif(?:y|ication)|confirm(?:ation)?|security code|one.time code|passcode)\b",
     re.I,
 )
 _ATS_DOMAINS = {
-    "greenhouse": ("greenhouse.io", "greenhouse.com", "greenhouse-mail.io"),
+    "greenhouse": (
+        "greenhouse.io", "greenhouse.com",
+        "greenhouse-mail.io",
+    ),
     "lever": ("lever.co",),
     "lever-eu": ("lever.co",),
     "ashby": ("ashbyhq.com",),
@@ -33,6 +45,7 @@ def _host(url: str | None) -> str:
             if parsed.scheme in ("http", "https")
             else ""
         )
+
     except ValueError:
         return ""
 
@@ -65,13 +78,21 @@ def employer_scope(
             tenant = parts[1]
             key = ":".join(parts[:2])
 
-        return {"key": key, "tenant": tenant, "provider": provider, "host": ""}
+        return {
+            "key": key,
+            "tenant": tenant,
+            "provider": provider,
+            "host": "",
+        }
 
     host = _host(application_url) or _host(url)
 
     if (
         not host
-        or any(_domain_matches(host, domain) for domain in _AGGREGATORS)
+        or any(
+            _domain_matches(host, domain)
+            for domain in _AGGREGATORS
+        )
     ):
         return None
 
@@ -97,7 +118,8 @@ def register_employer_guard(conn, *, enabled: bool) -> None:
 
     if enabled:
         for url, apply_url, site in conn.execute(
-            "SELECT url, application_url, site FROM jobs WHERE apply_status = 'in_progress'"
+            'SELECT url, application_url, site FROM jobs WHERE apply_status = '
+            "'in_progress'"
         ):
             scope = employer_scope(url, apply_url, site)
 
@@ -156,8 +178,10 @@ def classify_metadata(
     now: float,
 ) -> str:
     """Return only a delivery classification; headers are never returned to the agent."""
+
     try:
         received = int(message["internalDate"]) / 1000
+
     except (KeyError, ValueError, TypeError):
         return "ignored"
 
@@ -206,7 +230,10 @@ def classify_metadata(
 
     if (
         tenant_sender
-        or (provider_sender and _tenant_matches(f"{display} {subject}", tenant))
+        or (provider_sender and _tenant_matches(
+            f"{display} {subject}",
+            tenant,
+        ))
     ):
         return "match"
 
@@ -228,7 +255,10 @@ def scan_mailbox(
     now = time.time() if now is None else now
 
     if not 0 <= now - started_at <= 600:
-        return {"status": "email_delivery_timeout", "matching_messages": 0}
+        return {
+            "status": "email_delivery_timeout",
+            "matching_messages": 0,
+        }
     messages = service.users().messages()
     result = messages.list(
         userId="me",
@@ -264,7 +294,12 @@ def scan_mailbox(
     }
 
 
-def poll_mailbox(service, scope: dict, mailbox: str, started_at: float) -> dict:
+def poll_mailbox(
+    service,
+    scope: dict,
+    mailbox: str,
+    started_at: float,
+) -> dict:
     """Poll at most four times; individual Gmail HTTP calls have their own timeout."""
 
     for attempt in range(4):
@@ -276,4 +311,7 @@ def poll_mailbox(service, scope: dict, mailbox: str, started_at: float) -> dict:
         if attempt < 3:
             time.sleep(4)
 
-    return {"status": "email_delivery_timeout", "matching_messages": 0}
+    return {
+        "status": "email_delivery_timeout",
+        "matching_messages": 0,
+    }

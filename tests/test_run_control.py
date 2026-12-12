@@ -4,12 +4,14 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
-
 from applypilot_lab.automation.apply.execution import control
 
 
 def process(pid, running=True):
-    return SimpleNamespace(pid=pid, poll=lambda: None if running else 0)
+    return SimpleNamespace(
+        pid=pid,
+        poll=lambda: None if running else 0,
+    )
 
 
 def test_run_isolation_and_quota(monkeypatch):
@@ -22,8 +24,14 @@ def test_run_isolation_and_quota(monkeypatch):
     assert second.register(0, process(20))
     assert first.stop_for_quota(0)
     assert killed == [11]
-    assert first.stop_event.is_set() and first.quota_exhausted.is_set()
-    assert not second.stop_event.is_set() and not second.quota_exhausted.is_set()
+    assert (
+        first.stop_event.is_set()
+        and first.quota_exhausted.is_set()
+    )
+    assert (
+        not second.stop_event.is_set()
+        and not second.quota_exhausted.is_set()
+    )
     assert second.poll_interval == 5
     assert not first.register(3, process(13))
     assert not first.stop_for_quota(1)
@@ -48,7 +56,11 @@ def test_interrupt_does_not_stop_queue(monkeypatch):
 
 
 def test_quota_transition_is_atomic(monkeypatch):
-    monkeypatch.setattr(control, "_kill_process_tree", lambda pid: None)
+    monkeypatch.setattr(
+        control,
+        "_kill_process_tree",
+        lambda pid: None,
+    )
     run = control.RunControl()
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = list(executor.map(run.stop_for_quota, range(16)))
@@ -57,13 +69,18 @@ def test_quota_transition_is_atomic(monkeypatch):
 
 def test_signal_handlers_restored():
     run = control.RunControl()
-    original = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    original = {sig: signal.getsignal(sig) for sig in (
+        signal.SIGINT, signal.SIGTERM,
+    )}
     interrupt = lambda signum, frame: None
     with pytest.raises(RuntimeError):
         with run.signal_handlers(interrupt):
             assert signal.getsignal(signal.SIGINT) is interrupt
             raise RuntimeError("test exception")
-    assert all(signal.getsignal(sig) == handler for sig, handler in original.items())
+    assert all(
+        signal.getsignal(sig) == handler
+        for sig, handler in original.items()
+    )
 
 
 def test_non_main_thread_does_not_install_handlers():

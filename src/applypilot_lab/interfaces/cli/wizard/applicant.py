@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+
+from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Confirm, IntPrompt, Prompt
+
+from applypilot_lab.documents.resume import ingest_resume_source
 from applypilot_lab.runtime.config import PROFILE_PATH, RESUME_PATH, RESUME_PDF_PATH
 from applypilot_lab.runtime.config.schemas import ProfileConfig, validate_config
-from applypilot_lab.documents.resume import ingest_resume_source
 from applypilot_lab.runtime.infrastructure.security import private_write_text
-from rich.console import Console
 
 console = Console()
 
@@ -39,12 +41,16 @@ def _setup_resume() -> None:
         suffix = src.suffix.lower()
 
         if suffix not in (".txt", ".pdf", ".tex"):
-            console.print("[red]Unsupported format.[/red] Provide a .txt, .pdf, or .tex file.")
+            console.print(
+                "[red]Unsupported format.[/red] Provide a .txt, .pdf, or .tex file.",
+            )
             continue
 
         if suffix == ".pdf":
             shutil.copy2(src, RESUME_PDF_PATH)
-            console.print(f"[green]Copied to {RESUME_PDF_PATH}[/green]")
+            console.print(
+                f"[green]Copied to {RESUME_PDF_PATH}[/green]",
+            )
 
             # Also ask for a plain-text version for LLM consumption
             txt_path_str = Prompt.ask(
@@ -62,22 +68,33 @@ def _setup_resume() -> None:
 
                 if txt_src.exists():
                     shutil.copy2(txt_src, RESUME_PATH)
-                    console.print(f"[green]Copied to {RESUME_PATH}[/green]")
+                    console.print(
+                        f"[green]Copied to {RESUME_PATH}[/green]",
+                    )
 
                 else:
-                    console.print("[yellow]File not found, skipping plain-text copy.[/yellow]")
+                    console.print(
+                        "[yellow]File not found, skipping plain-text copy.[/yellow]",
+                    )
 
         else:
             artifacts = ingest_resume_source(src)
 
             for label, path in artifacts.items():
-                console.print(f"[green]Created {label.replace('_', ' ')}:[/green] {path}")
+                console.print(
+                    f"[green]Created {label.replace('_', ' ')}:[/green] {path}",
+                )
 
             if suffix == ".tex" and RESUME_PDF_PATH.exists():
-                console.print(f"[green]Compiled LaTeX resume to:[/green] {RESUME_PDF_PATH}")
+                console.print(
+                    f"[green]Compiled LaTeX resume to:[/green] {RESUME_PDF_PATH}",
+                )
 
             elif suffix == ".tex":
-                console.print("[yellow]LaTeX source copied, but PDF compilation was skipped or failed.[/yellow]")
+                console.print(
+                    '[yellow]LaTeX source copied, but PDF compilation was skipped or '
+                    'failed.[/yellow]',
+                )
         break
 
 
@@ -102,12 +119,19 @@ def _ask_csv(
 
         if choices and raw.casefold() == "none":
             return []
-        values = [value.strip() for value in raw.split(",") if value.strip()]
+        values = [
+            value.strip()
+            for value in raw.split(",")
+            if value.strip()
+        ]
 
         if choices:
             values = [value.lower() for value in values]
 
-            if not values or any(value not in choices for value in values):
+            if (
+                not values
+                or any(value not in choices for value in values)
+            ):
                 console.print(
                     "Choose from " + ", ".join(choices) + ", or none.",
                     style="red",
@@ -123,7 +147,11 @@ def _ask_csv(
 
 def _setup_profile() -> dict:
     """Walk through profile questions and return a nested profile dict."""
-    console.print(Panel("[bold]Step 2: Profile[/bold]\nTell ApplyPilot about yourself. This powers scoring, tailoring, and auto-fill."))
+    console.print(
+        Panel(
+            "[bold]Step 2: Profile[/bold]\nTell ApplyPilot about yourself. This powers scoring, tailoring, and auto-fill.",
+        ),
+    )
 
     profile: dict = {}
 
@@ -151,7 +179,10 @@ def _setup_profile() -> dict:
         ),
         "linkedin_url": Prompt.ask("LinkedIn URL", default=""),
         "github_url": Prompt.ask("GitHub URL (optional)", default=""),
-        "portfolio_url": Prompt.ask("Portfolio URL (optional)", default=""),
+        "portfolio_url": Prompt.ask(
+            "Portfolio URL (optional)",
+            default="",
+        ),
         "website_url": Prompt.ask(
             "Personal website URL (optional)",
             default="",
@@ -159,7 +190,9 @@ def _setup_profile() -> dict:
     }
 
     # -- Employer Portal Account --
-    console.print("\n[bold cyan]Recruitment Portal Credentials[/bold cyan]")
+    console.print(
+        "\n[bold cyan]Recruitment Portal Credentials[/bold cyan]",
+    )
 
     profile["portal_credentials"] = {
         "email": Prompt.ask(
@@ -176,8 +209,12 @@ def _setup_profile() -> dict:
     # -- Work Authorization --
     console.print("\n[bold cyan]Work Authorization[/bold cyan]")
     profile["work_authorization"] = {
-        "legally_authorized_to_work": Confirm.ask("Are you legally authorized to work in your target country?"),
-        "require_sponsorship": Confirm.ask("Will you now or in the future need sponsorship?"),
+        "legally_authorized_to_work": Confirm.ask(
+            "Are you legally authorized to work in your target country?",
+        ),
+        "require_sponsorship": Confirm.ask(
+            "Will you now or in the future need sponsorship?",
+        ),
         "work_permit_type": Prompt.ask(
             "Work permit type (e.g. Citizen, PR, Open Work Permit — leave blank if N/A)",
             default="",
@@ -213,13 +250,21 @@ def _setup_profile() -> dict:
 
     while True:
         salary = IntPrompt.ask("Expected annual salary")
-        minimum = IntPrompt.ask("Minimum annual salary", default=salary)
-        maximum = IntPrompt.ask("Maximum annual salary", default=salary)
+        minimum = IntPrompt.ask(
+            "Minimum annual salary",
+            default=salary,
+        )
+        maximum = IntPrompt.ask(
+            "Maximum annual salary",
+            default=salary,
+        )
 
         if 0 <= minimum <= salary <= maximum:
             break
 
-        console.print("[red]Expected salary must fall within the salary range.[/red]")
+        console.print(
+            "[red]Expected salary must fall within the salary range.[/red]",
+        )
 
     profile["compensation"] = {
         "salary_expectation": salary,
@@ -231,7 +276,10 @@ def _setup_profile() -> dict:
 
     # -- Experience --
     console.print("\n[bold cyan]Experience[/bold cyan]")
-    current_title = Prompt.ask("Current/most recent job title", default="")
+    current_title = Prompt.ask(
+        "Current/most recent job title",
+        default="",
+    )
     target_role = Prompt.ask(
         "Target role (what you're applying for, e.g. 'Senior Backend Engineer')",
         default=current_title,
@@ -255,22 +303,36 @@ def _setup_profile() -> dict:
     frameworks = Prompt.ask("Frameworks & libraries", default="")
     databases = Prompt.ask("Databases", default="")
     devops = Prompt.ask("DevOps & infrastructure", default="")
-    tools = Prompt.ask("Tools & platforms (e.g. Docker, AWS, Git)", default="")
+    tools = Prompt.ask(
+        "Tools & platforms (e.g. Docker, AWS, Git)",
+        default="",
+    )
     profile["skills_boundary"] = {
         "programming_languages": [
             s.strip()
             for s in langs.split(",")
             if s.strip()
         ],
-        "frameworks": [s.strip() for s in frameworks.split(",") if s.strip()],
-        "databases": [s.strip() for s in databases.split(",") if s.strip()],
+        "frameworks": [
+            s.strip()
+            for s in frameworks.split(",")
+            if s.strip()
+        ],
+        "databases": [
+            s.strip()
+            for s in databases.split(",")
+            if s.strip()
+        ],
         "devops": [s.strip() for s in devops.split(",") if s.strip()],
         "tools": [s.strip() for s in tools.split(",") if s.strip()],
     }
 
     # -- Resume Facts (preserved truths for tailoring) --
     console.print("\n[bold cyan]Resume Facts[/bold cyan]")
-    console.print("[dim]These are preserved exactly during resume tailoring — the AI will never change them.[/dim]")
+    console.print(
+        '[dim]These are preserved exactly during resume tailoring — the AI will never '
+        'change them.[/dim]',
+    )
     companies = Prompt.ask(
         "Companies to always keep (comma-separated)",
         default="",
@@ -296,7 +358,11 @@ def _setup_profile() -> dict:
             if s.strip()
         ],
         "preserved_school": school.strip(),
-        "real_metrics": [s.strip() for s in metrics.split(",") if s.strip()],
+        "real_metrics": [
+            s.strip()
+            for s in metrics.split(",")
+            if s.strip()
+        ],
     }
 
     # -- EEO Voluntary (defaults) --
@@ -318,14 +384,23 @@ def _setup_profile() -> dict:
     profile["education_field_aliases"] = {}
 
     profile["screening_answers"] = dict.fromkeys((
-        "requires_reasonable_accommodation", "willing_to_relocate", "willing_to_travel",
+        "requires_reasonable_accommodation",
+        "willing_to_relocate",
+        "willing_to_travel",
     ))
 
     profile["consent"] = dict.fromkeys((
-        "recruitment_portal_terms", "recruitment_data_processing", "future_opportunities",
-        "marketing_communications", "background_check", "interview_recording",
-        "interview_transcription", "ai_assisted_evaluation", "biometric_analysis",
-        "secondary_data_usage", "legal_waivers",
+        "recruitment_portal_terms",
+        "recruitment_data_processing",
+        "future_opportunities",
+        "marketing_communications",
+        "background_check",
+        "interview_recording",
+        "interview_transcription",
+        "ai_assisted_evaluation",
+        "biometric_analysis",
+        "secondary_data_usage",
+        "legal_waivers",
     ))
 
     profile["eeo_voluntary"].update({
@@ -337,7 +412,10 @@ def _setup_profile() -> dict:
     profile["application_instructions"] = []
     # Save only a validated profile.
     validate_config(profile, ProfileConfig, str(PROFILE_PATH))
-    private_write_text(PROFILE_PATH, json.dumps(profile, indent=2, ensure_ascii=False))
+    private_write_text(
+        PROFILE_PATH,
+        json.dumps(profile, indent=2, ensure_ascii=False),
+    )
     console.print(f"\n[green]Profile saved to {PROFILE_PATH}[/green]")
 
     return profile

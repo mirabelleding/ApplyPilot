@@ -2,9 +2,15 @@
 
 import sqlite3
 from datetime import datetime, timezone
-from applypilot_lab.vacancies.exclusions import EmployerExclusions, employer_name, remember_employer
+
 from applypilot_lab.runtime.config import TAILOR_RESUME
+from applypilot_lab.vacancies.exclusions import (
+    EmployerExclusions,
+    employer_name,
+    remember_employer,
+)
 from applypilot_lab.vacancies.storage.connection import get_connection
+
 
 def get_stats(
     conn: sqlite3.Connection | None = None,
@@ -37,9 +43,15 @@ def get_stats(
 
     # Source rows are retained for historical reporting.
     stats["total"] = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
-    stats["canonical_total"] = conn.execute("SELECT COUNT(*) FROM canonical_vacancies").fetchone()[0]
-    stats["duplicate_records"] = conn.execute("SELECT COALESCE(SUM(alias_count - 1),0) FROM canonical_vacancies").fetchone()[0]
-    stats["active_vacancies"] = conn.execute("SELECT COUNT(*) FROM canonical_vacancies WHERE is_active=1").fetchone()[0]
+    stats["canonical_total"] = conn.execute(
+        "SELECT COUNT(*) FROM canonical_vacancies",
+    ).fetchone()[0]
+    stats["duplicate_records"] = conn.execute(
+        "SELECT COALESCE(SUM(alias_count - 1),0) FROM canonical_vacancies",
+    ).fetchone()[0]
+    stats["active_vacancies"] = conn.execute(
+        "SELECT COUNT(*) FROM canonical_vacancies WHERE is_active=1",
+    ).fetchone()[0]
     stats["excluded_by_employer"] = stats["active_vacancies"] - conn.execute(
         "SELECT COUNT(*) FROM eligible_jobs_work_queue"
     ).fetchone()[0]
@@ -138,7 +150,8 @@ def get_stats(
 
     # Retain existing keys for callers of get_stats().
     for status in (
-        "failed", "excluded", "needs_review", "human_required", "manual",
+        "failed", "excluded", "needs_review",
+        "human_required", "manual",
     ):
         stats[status] = application_counts.get(status, 0)
 
@@ -154,8 +167,13 @@ def get_stats(
     return stats
 
 
-def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
-               site: str, strategy: str, search_cfg: dict | None = None) -> tuple[int, int]:
+def store_jobs(
+    conn: sqlite3.Connection,
+    jobs: list[dict],
+    site: str,
+    strategy: str,
+    search_cfg: dict | None = None,
+) -> tuple[int, int]:
     """Store discovered jobs, skipping duplicates by URL.
 
     Args:
@@ -178,18 +196,30 @@ def store_jobs(conn: sqlite3.Connection, jobs: list[dict],
 
         if not url:
             continue
-        employer = employer_name(job.get("employer") or job.get("company"))
+        employer = employer_name(
+            job.get("employer") or job.get("company"),
+        )
         remember_employer(conn, url, employer)
+
         if exclusions.matches(employer):
             continue
+
         try:
             conn.execute(
                 "INSERT INTO jobs (url, title, salary, description, location, site, strategy, discovered_at, employer) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (url, job.get("title"), job.get("salary"), job.get("description"),
-                 job.get("location"), site, strategy, now, employer),
+                (
+                    url,
+                    job.get("title"),
+                    job.get("salary"),
+                    job.get("description"),
+                    job.get("location"),
+                    site, strategy, now,
+                    employer,
+                ),
             )
             new += 1
+
         except sqlite3.IntegrityError:
             existing += 1
 

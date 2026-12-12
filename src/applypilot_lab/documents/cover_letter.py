@@ -10,11 +10,16 @@ import re
 import time
 from datetime import datetime, timezone
 
-from applypilot_lab.runtime.config import COVER_LETTER_DIR, load_profile
-from applypilot_lab.vacancies.storage.connection import get_connection
 from applypilot_lab.automation.ai.llm import get_client
 from applypilot_lab.documents.resume import load_resume_text
-from applypilot_lab.documents.validation import BANNED_WORDS, LLM_LEAK_PHRASES, sanitize_text, validate_cover_letter
+from applypilot_lab.documents.validation import (
+    BANNED_WORDS,
+    LLM_LEAK_PHRASES,
+    sanitize_text,
+    validate_cover_letter,
+)
+from applypilot_lab.runtime.config import COVER_LETTER_DIR, load_profile
+from applypilot_lab.vacancies.storage.connection import get_connection
 
 log = logging.getLogger(__name__)
 
@@ -125,8 +130,11 @@ def _strip_preamble(text: str) -> str:
 # ── Core Generation ──────────────────────────────────────────────────────
 
 def generate_cover_letter(
-    resume_text: str, job: dict, profile: dict,
-    max_retries: int = 3, validation_mode: str = "normal",
+    resume_text: str,
+    job: dict,
+    profile: dict,
+    max_retries: int = 3,
+    validation_mode: str = "normal",
 ) -> str:
     """Generate a cover letter with fresh context on each retry + auto-sanitize.
 
@@ -166,18 +174,28 @@ def generate_cover_letter(
 
         messages = [
             {"role": "system", "content": prompt},
-            {"role": "user", "content": (
-                f"RESUME:\n{resume_text}\n\n---\n\n"
-                f"TARGET JOB:\n{job_text}\n\n"
-                "Write the cover letter:"
-            )},
+            {
+                "role": "user",
+                "content": (
+                    f"RESUME:\n{resume_text}\n\n---\n\n"
+                    f"TARGET JOB:\n{job_text}\n\n"
+                    "Write the cover letter:"
+                ),
+            },
         ]
 
-        letter = client.chat(messages, max_tokens=1024, temperature=0.7)
+        letter = client.chat(
+            messages,
+            max_tokens=1024,
+            temperature=0.7,
+        )
         letter = sanitize_text(letter)  # auto-fix em dashes, smart quotes
         letter = _strip_preamble(letter)  # remove any "Here is the letter:" prefix
 
-        validation = validate_cover_letter(letter, mode=validation_mode)
+        validation = validate_cover_letter(
+            letter,
+            mode=validation_mode,
+        )
 
         if validation["passed"]:
             return letter
@@ -194,8 +212,11 @@ def generate_cover_letter(
 
 # ── Batch Entry Point ────────────────────────────────────────────────────
 
-def run_cover_letters(min_score: int = 7, limit: int = 20,
-                      validation_mode: str = "normal") -> dict:
+def run_cover_letters(
+    min_score: int = 7,
+    limit: int = 20,
+    validation_mode: str = "normal",
+) -> dict:
     """Generate cover letters for high-scoring jobs that have tailored resumes.
 
     Args:
@@ -225,7 +246,10 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
     ).fetchall()
 
     if not jobs:
-        log.info("No jobs needing cover letters (score >= %d).", min_score)
+        log.info(
+            "No jobs needing cover letters (score >= %d).",
+            min_score,
+        )
 
         return {"generated": 0, "errors": 0, "elapsed": 0.0}
 
@@ -250,9 +274,12 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
         if not is_current_work_item(conn, job["url"]):
             continue
         completed += 1
+
         try:
-            letter = generate_cover_letter(resume_text, job, profile,
-                                          validation_mode=validation_mode)
+            letter = generate_cover_letter(
+                resume_text, job, profile,
+                validation_mode=validation_mode,
+            )
 
             # Build safe filename prefix
             safe_title = (
@@ -275,9 +302,11 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
 
             # Generate PDF (best-effort)
             pdf_path = None
+
             try:
                 from applypilot_lab.documents.pdf import convert_to_pdf
                 pdf_path = str(convert_to_pdf(cl_path))
+
             except Exception:
                 log.debug(
                     "PDF generation failed for %s",
@@ -300,6 +329,7 @@ def run_cover_letters(min_score: int = 7, limit: int = 20,
                 "%d/%d [OK] | %.1f jobs/min | %s",
                 completed, len(jobs), rate * 60, result["title"][:40],
             )
+
         except Exception as e:
             result = {
                 "url": job["url"],

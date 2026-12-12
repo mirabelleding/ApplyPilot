@@ -6,13 +6,11 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path
+
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.infrastructure.security import private_directory
 
 logger = logging.getLogger(__name__)
-
-
-
 
 
 def archive_review(
@@ -31,6 +29,7 @@ def archive_review(
     filename = f"{timestamp}_w{worker_id}_{company}_{title}.png"
 
     private_directory(config.REVIEW_DIR)
+
     if os.name == "posix":
         source.chmod(0o600)
 

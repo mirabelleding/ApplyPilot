@@ -14,9 +14,18 @@ class _ProviderErrors(logging.Handler):
 
     def emit(self, record):
         name = record.name.casefold()
-        if not (name == "jobspy" or name.startswith(("jobspy.", "jobspy:", "jobspy "))):
+
+        if not (name == "jobspy" or name.startswith(
+            ("jobspy.", "jobspy:", "jobspy "),
+        )):
             return
-        limited = bool(re.search(r"\b429\b|too many requests|rate.limit", record.getMessage(), re.I))
+        limited = bool(
+            re.search(
+                r"\b429\b|too many requests|rate.limit",
+                record.getMessage(),
+                re.I,
+            ),
+        )
         self.failed |= limited or record.levelno >= logging.ERROR
         self.limited |= limited
 
@@ -30,13 +39,22 @@ def capture_provider_errors():
     """
     handler = _ProviderErrors()
     targets = {logging.getLogger(), logging.getLogger("jobspy")}
-    for name, logger in list(logging.Logger.manager.loggerDict.items()):
-        if isinstance(logger, logging.Logger) and name.casefold().startswith("jobspy"):
+
+    for name, logger in list(
+        logging.Logger.manager.loggerDict.items(),
+    ):
+        if (
+            isinstance(logger, logging.Logger)
+            and name.casefold().startswith("jobspy")
+        ):
             targets.add(logger)
+
     for logger in targets:
         logger.addHandler(handler)
+
     try:
         yield handler
+
     finally:
         for logger in targets:
             logger.removeHandler(handler)

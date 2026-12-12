@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import logging
+
 import typer
-from rich.logging import RichHandler
-from applypilot_lab import __version__
-from applypilot_lab.runtime import config
-from applypilot_lab.automation.learning.memory import read_open_issues
 from rich import get_console
+from rich.logging import RichHandler
+
+from applypilot_lab import __version__
+from applypilot_lab.automation.learning.memory import read_open_issues
+from applypilot_lab.runtime import config
 
 console = get_console()
 
@@ -41,7 +43,9 @@ def _open_issues_callback(value: bool) -> None:
 
 def _resolve_callback(value: bool) -> None:
     if value:
-        from applypilot_lab.automation.learning.knowledge_resolution import resolve_interactively
+        from applypilot_lab.automation.learning.knowledge_resolution import (
+            resolve_interactively,
+        )
 
         config.load_env()
         resolve_interactively()
@@ -79,10 +83,10 @@ def init() -> None:
     run_wizard()
 
 
-from applypilot_lab.interfaces.cli.pipeline import run
 from applypilot_lab.interfaces.cli.apply import apply
-from applypilot_lab.interfaces.cli.status import status, dashboard
 from applypilot_lab.interfaces.cli.doctor import doctor
+from applypilot_lab.interfaces.cli.pipeline import run
+from applypilot_lab.interfaces.cli.status import dashboard, status
 
 app.command()(init)
 app.command()(run)

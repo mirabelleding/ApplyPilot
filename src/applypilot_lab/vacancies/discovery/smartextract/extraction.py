@@ -1,11 +1,15 @@
 """Extraction."""
 
 import logging
+
 from bs4 import BeautifulSoup
-from applypilot_lab.vacancies.exclusions import employer_name
-from applypilot_lab.automation.ai.llm.parsing import extract_scraping_json as extract_json
+
+from applypilot_lab.automation.ai.llm.parsing import (
+    extract_scraping_json as extract_json,
+)
 from applypilot_lab.vacancies.discovery.smartextract.cleaning import clean_page_html
 from applypilot_lab.vacancies.discovery.smartextract.strategy import ask_llm
+from applypilot_lab.vacancies.exclusions import employer_name
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +50,7 @@ def resolve_json_path_raw(data, path: str):
 
     if not path or not data:
         return None
+
     try:
         current = data
 
@@ -61,6 +66,7 @@ def resolve_json_path_raw(data, path: str):
                 current = current[part]
 
         return current
+
     except (KeyError, IndexError, TypeError):
         return None
 
@@ -70,6 +76,7 @@ def resolve_json_path(data, path: str):
 
     if not path or not data:
         return None
+
     try:
         current = data
 
@@ -85,10 +92,17 @@ def resolve_json_path(data, path: str):
                 current = current[part]
 
         if isinstance(current, (str, int, float)):
-            return str(current) if not isinstance(current, str) else current
+            return (
+                str(current)
+                if not isinstance(current, str)
+                else current
+            )
 
         elif isinstance(current, dict):
-            return current.get("name", current.get("text", str(current)[:100]))
+            return current.get(
+                "name",
+                current.get("text", str(current)[:100]),
+            )
 
         elif isinstance(current, list):
             if current and isinstance(current[0], dict):
@@ -100,6 +114,7 @@ def resolve_json_path(data, path: str):
             return ", ".join(str(x) for x in current[:3])
 
         return str(current) if current else None
+
     except (KeyError, IndexError, TypeError):
         return None
 
@@ -110,18 +125,27 @@ def execute_json_ld(intel: dict, plan: dict) -> list[dict]:
     jobs: list[dict] = []
 
     for entry in intel["json_ld"]:
-        if not isinstance(entry, dict) or entry.get("@type") != "JobPosting":
+        if (
+            not isinstance(entry, dict)
+            or entry.get("@type") != "JobPosting"
+        ):
             continue
         job: dict = {}
 
-        for field in ["title", "salary", "description", "location", "url", "employer"]:
+        for field in [
+            "title", "salary", "description",
+            "location", "url", "employer",
+        ]:
             path = ext.get(field)
 
             if not path or path == "null":
                 job[field] = None
                 continue
             job[field] = resolve_json_path(entry, path)
-        job["employer"] = employer_name(entry.get("hiringOrganization")) or job.get("employer")
+        job["employer"] = (
+            employer_name(entry.get("hiringOrganization"))
+            or job.get("employer")
+        )
         jobs.append(job)
 
     return jobs
@@ -165,7 +189,10 @@ def execute_api_response(intel: dict, plan: dict) -> list[dict]:
             continue
         job: dict = {}
 
-        for field in ["title", "salary", "description", "location", "url", "employer"]:
+        for field in [
+            "title", "salary", "description",
+            "location", "url", "employer",
+        ]:
             path = ext.get(field)
 
             if not path or path == "null":
@@ -198,17 +225,27 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
 
     try:
         raw, elapsed, meta = ask_llm(prompt)
+
     except Exception as e:
         log.error("LLM_ERROR in Phase 2: %s", e)
 
         return {}, []
 
-    log.info("Phase 2 LLM: %d chars, %.1fs", meta['response_chars'], elapsed)
+    log.info(
+        "Phase 2 LLM: %d chars, %.1fs",
+        meta['response_chars'],
+        elapsed,
+    )
 
     try:
         selectors = extract_json(raw)
+
     except Exception as e:
-        log.error("PARSE_ERROR in Phase 2: %s | raw: %s", e, raw[:500])
+        log.error(
+            "PARSE_ERROR in Phase 2: %s | raw: %s",
+            e,
+            raw[:500],
+        )
 
         return {}, []
 
@@ -222,8 +259,10 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
     # Apply selectors to the ORIGINAL full_html
     soup = BeautifulSoup(full_html, "html.parser")
     card_sel = selectors.get("job_card", "NONE")
+
     try:
         cards = soup.select(card_sel)
+
     except Exception as e:
         log.error("Invalid card selector '%s': %s", card_sel, e)
 
@@ -236,14 +275,19 @@ def execute_css_selectors(intel: dict) -> tuple[dict, list[dict]]:
     for card in cards:
         job: dict = {}
 
-        for field in ["title", "salary", "description", "location", "url", "employer"]:
+        for field in [
+            "title", "salary", "description",
+            "location", "url", "employer",
+        ]:
             sel = selectors.get(field)
 
             if not sel or sel == "null":
                 job[field] = None
                 continue
+
             try:
                 el = card.select_one(sel)
+
             except Exception:
                 job[field] = None
                 continue

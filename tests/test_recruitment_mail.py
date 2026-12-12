@@ -4,7 +4,6 @@ import sqlite3
 from unittest.mock import Mock
 
 import pytest
-
 from applypilot_lab.automation.integrations import recruitment_mail as mail
 
 AFFIRM = "https://job-boards.greenhouse.io/affirm/jobs/123"
@@ -15,8 +14,13 @@ NOW = 1_800_000_000
 START = NOW - 60
 
 
-def message(subject="Affirm email verification 123456", sender="Affirm <no-reply@greenhouse.io>",
-            recipient=MAILBOX, received=NOW - 1, labels=None):
+def message(
+    subject="Affirm email verification 123456",
+    sender="Affirm <no-reply@greenhouse.io>",
+    recipient=MAILBOX,
+    received=NOW - 1,
+    labels=None,
+):
     return {
         "internalDate": str(received * 1000),
         "labelIds": labels or [],
@@ -62,7 +66,10 @@ def test_workday_scope_groups_jobs_and_sites():
 def test_employer_guard_uses_current_claims(tmp_path):
     path = tmp_path / "jobs.db"
     with sqlite3.connect(path) as conn:
-        conn.execute("CREATE TABLE jobs (url TEXT, application_url TEXT, site TEXT, apply_status TEXT)")
+        conn.execute(
+            'CREATE TABLE jobs (url TEXT, application_url TEXT, site TEXT, apply_status '
+            'TEXT)',
+        )
         conn.execute(
             "INSERT INTO jobs VALUES (?, NULL, 'Affirm', 'in_progress')",
             (AFFIRM,),
@@ -79,7 +86,9 @@ def test_employer_guard_uses_current_claims(tmp_path):
                 ).fetchone()[0]
                 == expected
             )
-        conn.execute("UPDATE jobs SET apply_status = 'human_required'")
+        conn.execute(
+            "UPDATE jobs SET apply_status = 'human_required'",
+        )
         conn.commit()
         conn.execute("BEGIN IMMEDIATE")
         mail.register_employer_guard(conn, enabled=True)
@@ -143,20 +152,23 @@ def fake_service(messages, more=False):
     return service, endpoint
 
 
-@pytest.mark.parametrize("messages,more,expected", [
-    ([message()], False, "received"),
-    ([message(), message()], False, "ambiguous_verification"),
-    (
-        [message(
-            sender="Greenhouse <no-reply@greenhouse.io>",
-            subject="Your security code",
-        )],
-        False,
-        "ambiguous_verification",
-    ),
-    ([message()], True, "ambiguous_verification"),
-    ([], False, "pending"),
-])
+@pytest.mark.parametrize(
+    "messages,more,expected",
+    [
+        ([message()], False, "received"),
+        ([message(), message()], False, "ambiguous_verification"),
+        (
+            [message(
+                sender="Greenhouse <no-reply@greenhouse.io>",
+                subject="Your security code",
+            )],
+            False,
+            "ambiguous_verification",
+        ),
+        ([message()], True, "ambiguous_verification"),
+        ([], False, "pending"),
+    ],
+)
 def test_scan_returns_only_metadata_status(messages, more, expected):
     service, endpoint = fake_service(messages, more)
     result = mail.scan_mailbox(
@@ -178,7 +190,9 @@ def test_scan_returns_only_metadata_status(messages, more, expected):
 
 
 def test_poll_is_bounded(monkeypatch):
-    scan = Mock(return_value={"status": "pending", "matching_messages": 0})
+    scan = Mock(
+        return_value={"status": "pending", "matching_messages": 0},
+    )
     sleep = Mock()
     monkeypatch.setattr(mail, "scan_mailbox", scan)
     monkeypatch.setattr(mail.time, "sleep", sleep)
@@ -193,7 +207,9 @@ def test_poll_is_bounded(monkeypatch):
 
 
 def test_poll_stops_on_delivery(monkeypatch):
-    scan = Mock(return_value={"status": "received", "matching_messages": 1})
+    scan = Mock(
+        return_value={"status": "received", "matching_messages": 1},
+    )
     monkeypatch.setattr(mail, "scan_mailbox", scan)
     assert (
         mail.poll_mailbox(
@@ -215,6 +231,8 @@ def test_context_bound_to_job(monkeypatch):
     assert context["scope"]["tenant"] == "affirm"
     assert context["started_at"] == NOW
     assert (
-        mail.build_mail_context({"url": "https://www.linkedin.com/jobs/view/123"})
+        mail.build_mail_context({
+            "url": "https://www.linkedin.com/jobs/view/123",
+        })
         == ""
     )

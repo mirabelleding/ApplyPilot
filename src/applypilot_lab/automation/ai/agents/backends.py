@@ -4,7 +4,9 @@ from __future__ import annotations
 import os
 import shutil
 from dataclasses import dataclass
+
 from applypilot_lab.runtime import config
+
 
 @dataclass(frozen=True)
 class AgentBackend:

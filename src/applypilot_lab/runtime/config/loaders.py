@@ -1,5 +1,6 @@
 """Load and validate user and packaged configuration."""
 import re
+
 from applypilot_lab.runtime import config
 
 
@@ -11,20 +12,37 @@ def load_profile() -> dict:
         raise FileNotFoundError(
             f"Profile not found at {config.PROFILE_PATH}. Run `applypilot init` first."
         )
-    from applypilot_lab.runtime.config.schemas import ConfigError, ProfileConfig, validate_config
-    try:
-        data = json.loads(config.PROFILE_PATH.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ConfigError(f"{config.PROFILE_PATH}: invalid JSON at line {exc.lineno}") from None
+    from applypilot_lab.runtime.config.schemas import (
+        ConfigError,
+        ProfileConfig,
+        validate_config,
+    )
 
-    return validate_config(data, ProfileConfig, str(config.PROFILE_PATH))
+    try:
+        data = json.loads(
+            config.PROFILE_PATH.read_text(encoding="utf-8"),
+        )
+
+    except json.JSONDecodeError as exc:
+        raise ConfigError(
+            f"{config.PROFILE_PATH}: invalid JSON at line {exc.lineno}",
+        ) from None
+
+    return validate_config(
+        data, ProfileConfig,
+        str(config.PROFILE_PATH),
+    )
 
 
 def load_search_config() -> dict:
     """Load search configuration from ~/.applypilot/settings/searches.yaml."""
     import yaml
 
-    from applypilot_lab.runtime.config.schemas import ConfigError, SearchConfig, validate_config
+    from applypilot_lab.runtime.config.schemas import (
+        ConfigError,
+        SearchConfig,
+        validate_config,
+    )
     path = (
         config.SEARCH_CONFIG_PATH
         if config.SEARCH_CONFIG_PATH.exists()
@@ -33,8 +51,10 @@ def load_search_config() -> dict:
 
     if not path.exists():
         return {}
+
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+
     except yaml.YAMLError:
         raise ConfigError(f"{path}: invalid YAML") from None
 

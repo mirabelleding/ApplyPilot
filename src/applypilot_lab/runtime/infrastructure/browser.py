@@ -33,7 +33,9 @@ def get_chrome_path() -> str:
 
     elif system == "Darwin":
         candidates = [
-            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path(
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            ),
             Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
         ]
 
@@ -41,7 +43,9 @@ def get_chrome_path() -> str:
         candidates = []
 
         for name in (
-            "google-chrome", "google-chrome-stable", "chromium-browser",
+            "google-chrome",
+            "google-chrome-stable",
+            "chromium-browser",
             "chromium",
         ):
             found = shutil.which(name)
@@ -64,7 +68,8 @@ def get_chrome_path() -> str:
             return found
 
     raise FileNotFoundError(
-        "Chrome/Chromium not found. Install Chrome or set CHROME_PATH environment variable."
+        'Chrome/Chromium not found. Install Chrome or set CHROME_PATH environment '
+        'variable.'
     )
 
 

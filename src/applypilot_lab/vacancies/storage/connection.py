@@ -3,12 +3,15 @@
 import sqlite3
 import threading
 from pathlib import Path
+
 from applypilot_lab.runtime.config import DB_PATH
 
 _local = threading.local()
 
 
-def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
+def get_connection(
+    db_path: Path | str | None = None,
+) -> sqlite3.Connection:
     """Get a thread-local cached SQLite connection with WAL mode enabled.
 
     Each thread gets its own connection (required for SQLite thread safety).
@@ -32,6 +35,7 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
             conn.execute("SELECT 1")
 
             return conn
+
         except sqlite3.ProgrammingError:
             pass
 

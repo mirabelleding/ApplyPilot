@@ -41,19 +41,31 @@ BANNED_WORDS: list[str] = [
 ]
 
 LLM_LEAK_PHRASES: list[str] = [
-    "i am sorry", "i apologize", "i will try", "let me try",
+    "i am sorry", "i apologize", "i will try",
+    "let me try",
     "i am at a loss", "i am truly sorry", "apologies for",
-    "i keep fabricating", "i will have to admit", "one final attempt",
-    "one last time", "if it fails again", "persistent errors",
-    "i am having difficulty", "i made an error", "my mistake",
-    "here is the corrected", "here is the revised", "here is the updated",
+    "i keep fabricating",
+    "i will have to admit",
+    "one final attempt",
+    "one last time",
+    "if it fails again",
+    "persistent errors",
+    "i am having difficulty",
+    "i made an error", "my mistake",
+    "here is the corrected",
+    "here is the revised",
+    "here is the updated",
     "here is my", "below is the", "as requested",
     "note:", "disclaimer:", "important:",
     "i have rewritten", "i have removed", "i have fixed",
     "i have replaced", "i have updated", "i have corrected",
-    "per your feedback", "based on your feedback", "as per the instructions",
-    "the following resume", "the resume below",
-    "the following cover letter", "the letter below",
+    "per your feedback",
+    "based on your feedback",
+    "as per the instructions",
+    "the following resume",
+    "the resume below",
+    "the following cover letter",
+    "the letter below",
 ]
 
 # Known fabrication markers: completely unrelated tools/languages.
@@ -69,7 +81,11 @@ FABRICATION_WATCHLIST: set[str] = {
 }
 
 REQUIRED_SECTIONS: set[str] = {
-    "SUMMARY", "TECHNICAL SKILLS", "EXPERIENCE", "PROJECTS", "EDUCATION",
+    "SUMMARY",
+    "TECHNICAL SKILLS",
+    "EXPERIENCE",
+    "PROJECTS",
+    "EDUCATION",
 }
 
 
@@ -125,20 +141,28 @@ def validate_json_fields(
 
     # Required keys — always checked regardless of mode
     for key in (
-        "title", "summary", "skills", "experience", "projects", "education",
+        "title", "summary", "skills",
+        "experience", "projects", "education",
     ):
         if key not in data or not data[key]:
             errors.append(f"Missing required field: {key}")
 
     if errors:
-        return {"passed": False, "errors": errors, "warnings": warnings}
+        return {
+            "passed": False,
+            "errors": errors,
+            "warnings": warnings,
+        }
 
     # Collect all text for bulk checks
     all_text_parts: list[str] = [data["summary"]]
 
     # Skills: check for fabrication (always enforced)
     if isinstance(data["skills"], dict):
-        skills_text = " ".join(str(v) for v in data["skills"].values()).lower()
+        skills_text = " ".join(
+            str(v)
+            for v in data["skills"].values()
+        ).lower()
 
         for fake in FABRICATION_WATCHLIST:
             if len(fake) <= 2:
@@ -159,7 +183,9 @@ def validate_json_fields(
             )
 
             if not has_company:
-                errors.append(f"Company '{company}' missing from experience")
+                errors.append(
+                    f"Company '{company}' missing from experience",
+                )
 
         for entry in data["experience"]:
             for b in entry.get("bullets", []):
@@ -206,7 +232,11 @@ def validate_json_fields(
             else:  # normal
                 warnings.append(msg)
 
-    return {"passed": len(errors) == 0, "errors": errors, "warnings": warnings}
+    return {
+        "passed": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+    }
 
 
 # ── Full Resume Text Validation ───────────────────────────────────────────
@@ -253,23 +283,31 @@ def validate_tailored_resume(
 
     for section, variants in section_variants.items():
         if not any(v in text_lower for v in variants):
-            errors.append(f"Missing required section: {section} (or variant)")
+            errors.append(
+                f"Missing required section: {section} (or variant)",
+            )
 
     # 2. Check name preserved (warn, don't error -- we can inject it)
     full_name = personal.get("full_name", "")
 
     if full_name and full_name.lower() not in text_lower:
-        warnings.append(f"Name '{full_name}' missing -- will be injected")
+        warnings.append(
+            f"Name '{full_name}' missing -- will be injected",
+        )
 
     # 3. Check companies preserved
     for company in resume_facts.get("preserved_companies", []):
         if company.lower() not in text_lower:
-            errors.append(f"Company '{company}' missing -- cannot remove real experience")
+            errors.append(
+                f"Company '{company}' missing -- cannot remove real experience",
+            )
 
     # 4. Check projects preserved
     for project in resume_facts.get("preserved_projects", []):
         if project.lower() not in text_lower:
-            warnings.append(f"Project '{project}' not found -- may have been renamed")
+            warnings.append(
+                f"Project '{project}' not found -- may have been renamed",
+            )
 
     # 5. Check school preserved
     preserved_school = resume_facts.get("preserved_school", "")
@@ -303,7 +341,9 @@ def validate_tailored_resume(
                 continue
 
             if fake in skills_block:
-                errors.append(f"FABRICATED SKILL in Technical Skills: '{fake}'")
+                errors.append(
+                    f"FABRICATED SKILL in Technical Skills: '{fake}'",
+                )
 
     # 8. Scan full document for fabrication watchlist items not in original
     if original_text:
@@ -314,7 +354,9 @@ def validate_tailored_resume(
                 continue
 
             if fake in text_lower and fake not in original_lower:
-                warnings.append(f"New tool/skill appeared: '{fake}' (not in original)")
+                warnings.append(
+                    f"New tool/skill appeared: '{fake}' (not in original)",
+                )
 
     # 9. Em dashes (should be auto-fixed by sanitize_text, but safety net)
     if "\u2014" in text or "\u2013" in text:
@@ -337,14 +379,22 @@ def validate_tailored_resume(
         errors.append(f"LLM self-talk: '{found_leaks[0]}'")
 
     # 12. Duplicate section detection
-    for section_name in ["summary", "experience", "education", "projects"]:
-        count = text_lower.count(f"\n{section_name}\n") + text_lower.count(f"\n{section_name} \n")
+    for section_name in [
+        "summary", "experience", "education",
+        "projects",
+    ]:
+        count = (
+            text_lower.count(f"\n{section_name}\n")
+            + text_lower.count(f"\n{section_name} \n")
+        )
 
         if text_lower.startswith(f"{section_name}\n"):
             count += 1
 
         if count > 1:
-            errors.append(f"Section '{section_name}' appears {count} times.")
+            errors.append(
+                f"Section '{section_name}' appears {count} times.",
+            )
 
     return {
         "passed": len(errors) == 0,
@@ -415,4 +465,8 @@ def validate_cover_letter(text: str, mode: str = "normal") -> dict:
     if not stripped.lower().startswith("dear"):
         errors.append("Must start with 'Dear Hiring Manager,'")
 
-    return {"passed": len(errors) == 0, "errors": errors, "warnings": warnings}
+    return {
+        "passed": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+    }

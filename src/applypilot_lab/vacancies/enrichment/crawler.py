@@ -6,13 +6,24 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.parse import urljoin
+
 from playwright.sync_api import sync_playwright
-from applypilot_lab.runtime.infrastructure.rate_limit import browser_budget, RateLimited
+
+from applypilot_lab.runtime.infrastructure.rate_limit import RateLimited, browser_budget
+from applypilot_lab.vacancies.enrichment.extraction import (
+    collect_detail_intelligence,
+    extract_apply_url_deterministic,
+    extract_description_deterministic,
+    extract_from_json_ld,
+    extract_with_llm,
+)
+from applypilot_lab.vacancies.enrichment.resolution import (
+    resolve_all_urls,
+    resolve_wttj_urls,
+)
 from applypilot_lab.vacancies.exclusions import remember_employer, structured_employer
 from applypilot_lab.vacancies.storage.schema import init_db
 from applypilot_lab.vacancies.urls import normalize_linkedin_url
-from applypilot_lab.vacancies.enrichment.extraction import collect_detail_intelligence, extract_apply_url_deterministic, extract_description_deterministic, extract_from_json_ld, extract_with_llm
-from applypilot_lab.vacancies.enrichment.resolution import resolve_all_urls, resolve_wttj_urls
 
 log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -64,6 +75,7 @@ def scrape_detail_page(page, url: str) -> dict:
         budget = browser_budget(url)
         with budget.slot():
             resp = page.goto(url, timeout=45000)
+
             if resp and resp.status == 429:
                 budget.defer()
                 raise RateLimited("HTTP 429")
@@ -73,14 +85,26 @@ def scrape_detail_page(page, url: str) -> dict:
                 result["elapsed"] = time.time() - t0
 
                 return result
-            page.wait_for_load_state("domcontentloaded", timeout=15000)
+            page.wait_for_load_state(
+                "domcontentloaded",
+                timeout=15000,
+            )
+
             try:
                 page.wait_for_load_state("networkidle", timeout=10000)
+
             except Exception:
                 pass
+
     except RateLimited as exc:
-        result.update(status="deferred", error=str(exc), elapsed=time.time() - t0)
+        result.update(
+            status="deferred",
+            error=str(exc),
+            elapsed=time.time() - t0,
+        )
+
         return result
+
     except Exception as e:
         err_str = str(e)
 
@@ -108,7 +132,11 @@ def scrape_detail_page(page, url: str) -> dict:
 
             if apply:
                 result["application_url"] = apply
-        result["status"] = "ok" if result.get("application_url") else "partial"
+        result["status"] = (
+            "ok"
+            if result.get("application_url")
+            else "partial"
+        )
         result["elapsed"] = time.time() - t0
 
         return result
@@ -131,11 +159,18 @@ def scrape_detail_page(page, url: str) -> dict:
     # Tier 3: LLM
     llm_result = extract_with_llm(page, url)
     result["full_description"] = llm_result.get("full_description")
-    result["application_url"] = llm_result.get("application_url") or tier2_apply
+    result["application_url"] = (
+        llm_result.get("application_url")
+        or tier2_apply
+    )
     result["tier_used"] = 3
 
     if result.get("full_description"):
-        result["status"] = "ok" if result.get("application_url") else "partial"
+        result["status"] = (
+            "ok"
+            if result.get("application_url")
+            else "partial"
+        )
 
     elif result.get("application_url"):
         result["status"] = "partial"
@@ -202,7 +237,11 @@ def scrape_site_batch(
                 )
 
                 result = scrape_detail_page(page, url)
-                remember_employer(conn, url, result.get("employer"), authoritative=True)
+                remember_employer(
+                    conn, url,
+                    result.get("employer"),
+                    authoritative=True,
+                )
 
                 if result.get("application_url"):
                     result["application_url"] = normalize_linkedin_url(
@@ -217,15 +256,30 @@ def scrape_site_batch(
                 elapsed = result.get("elapsed", 0)
 
                 if tier:
-                    stats["tiers"][tier] = stats["tiers"].get(tier, 0) + 1
+                    stats["tiers"][tier] = (
+                        stats["tiers"].get(tier, 0)
+                        + 1
+                    )
 
                 tier_str = f"T{tier}" if tier else "--"
                 desc_len = len(result.get("full_description") or "")
-                apply_str = "yes" if result.get("application_url") else "no"
-                err_str = f" | err={result.get('error')}" if result.get("error") else ""
+                apply_str = (
+                    "yes"
+                    if result.get("application_url")
+                    else "no"
+                )
+                err_str = (
+                    f" | err={result.get('error')}"
+                    if result.get("error")
+                    else ""
+                )
 
-                log.info("  %s | %s | desc=%s chars | apply=%s | %.1fs%s",
-                         status, tier_str, f"{desc_len:,}", apply_str, elapsed, err_str)
+                log.info(
+                    "  %s | %s | desc=%s chars | apply=%s | %.1fs%s",
+                    status, tier_str,
+                    f"{desc_len:,}",
+                    apply_str, elapsed, err_str,
+                )
 
                 if status in ("ok", "partial"):
                     stats[status] += 1
@@ -241,12 +295,16 @@ def scrape_site_batch(
 
                 elif status == "deferred":
                     stats["deferred"] += 1
-                    conn.execute("UPDATE jobs SET detail_error=? WHERE url=?",
-                                 (result.get("error", "rate limited"), url))
+                    conn.execute(
+                        "UPDATE jobs SET detail_error=? WHERE url=?",
+                        (result.get("error", "rate limited"), url),
+                    )
+
                 else:
                     stats["error"] += 1
                     conn.execute(
-                        "UPDATE jobs SET detail_error = ?, detail_scraped_at = ? WHERE url = ?",
+                        'UPDATE jobs SET detail_error = ?, detail_scraped_at = ? WHERE '
+                        'url = ?',
                         (result.get("error", "unknown"), now, url),
                     )
 
@@ -256,6 +314,7 @@ def scrape_site_batch(
                     time.sleep(delay)
 
             browser.close()
+
     finally:
         if own_conn:
             conn.close()
@@ -266,11 +325,19 @@ def scrape_site_batch(
 def pending_detail_jobs(conn, attempted=None):
     from applypilot_lab.vacancies.exclusions import prepare_work_queue
     prepare_work_queue(conn)
-    skip_filter = " AND ".join(f"site != '{site}'" for site in SKIP_DETAIL_SITES)
+    skip_filter = " AND ".join(
+        f"site != '{site}'"
+        for site in SKIP_DETAIL_SITES
+    )
     rows = conn.execute(
         f"SELECT url, title, site FROM eligible_jobs_work_queue WHERE detail_scraped_at IS NULL AND {skip_filter} ORDER BY site"
     ).fetchall()
-    return [row for row in rows if attempted is None or row[0] not in attempted]
+
+    return [
+        row
+        for row in rows
+        if attempted is None or row[0] not in attempted
+    ]
 
 
 def _run_detail_scraper(
@@ -293,7 +360,13 @@ def _run_detail_scraper(
     if not rows:
         log.info("No pending jobs to scrape.")
 
-        return {"processed": 0, "ok": 0, "partial": 0, "error": 0, "deferred": 0}
+        return {
+            "processed": 0,
+            "ok": 0,
+            "partial": 0,
+            "error": 0,
+            "deferred": 0,
+        }
 
     site_jobs: dict[str, list[tuple]] = {}
 
@@ -335,11 +408,15 @@ def _run_detail_scraper(
         for k in ("processed", "ok", "partial", "error", "deferred"):
             total_stats[k] += stats[k]
         total_stats["attempted_urls"].extend(stats["attempted_urls"])
+
         if attempted is not None:
             attempted.update(stats["attempted_urls"])
 
         for t, count in stats["tiers"].items():
-            total_stats["tiers"][t] = total_stats["tiers"].get(t, 0) + count
+            total_stats["tiers"][t] = (
+                total_stats["tiers"].get(t, 0)
+                + count
+            )
 
     if workers > 1 and len(order) > 1:
         # Parallel mode: each site batch runs in its own thread with its own
@@ -347,20 +424,35 @@ def _run_detail_scraper(
         def _scrape_site(site: str) -> dict:
             jobs = site_jobs[site]
             delay = SITE_DELAYS.get(site, 2.0)
-            log.info("%s -- %d jobs (delay=%.1fs)", site, len(jobs), delay)
+            log.info(
+                "%s -- %d jobs (delay=%.1fs)",
+                site,
+                len(jobs),
+                delay,
+            )
             stats = scrape_site_batch(
                 None, site, jobs,
                 delay=delay,
                 max_jobs=max_per_site,
             )
-            log.info("%s summary: %d ok, %d partial, %d error | T1=%d T2=%d T3=%d",
-                     site, stats["ok"], stats["partial"], stats["error"],
-                     stats["tiers"].get(1, 0), stats["tiers"].get(2, 0), stats["tiers"].get(3, 0))
+            log.info(
+                "%s summary: %d ok, %d partial, %d error | T1=%d T2=%d T3=%d",
+                site,
+                stats["ok"],
+                stats["partial"],
+                stats["error"],
+                stats["tiers"].get(1, 0),
+                stats["tiers"].get(2, 0),
+                stats["tiers"].get(3, 0),
+            )
 
             return stats
 
         with ThreadPoolExecutor(max_workers=min(workers, len(order))) as pool:
-            futures = {pool.submit(_scrape_site, site): site for site in order}
+            futures = {
+                pool.submit(_scrape_site, site): site
+                for site in order
+            }
 
             for future in as_completed(futures):
                 _merge_stats(future.result())
@@ -370,7 +462,12 @@ def _run_detail_scraper(
         for site in order:
             jobs = site_jobs[site]
             delay = SITE_DELAYS.get(site, 2.0)
-            log.info("%s -- %d jobs (delay=%.1fs)", site, len(jobs), delay)
+            log.info(
+                "%s -- %d jobs (delay=%.1fs)",
+                site,
+                len(jobs),
+                delay,
+            )
 
             stats = scrape_site_batch(
                 conn, site, jobs,
@@ -379,23 +476,41 @@ def _run_detail_scraper(
             )
             _merge_stats(stats)
 
-            log.info("Site summary: %d ok, %d partial, %d error | T1=%d T2=%d T3=%d",
-                     stats["ok"], stats["partial"], stats["error"],
-                     stats["tiers"].get(1, 0), stats["tiers"].get(2, 0), stats["tiers"].get(3, 0))
+            log.info(
+                "Site summary: %d ok, %d partial, %d error | T1=%d T2=%d T3=%d",
+                stats["ok"],
+                stats["partial"],
+                stats["error"],
+                stats["tiers"].get(1, 0),
+                stats["tiers"].get(2, 0),
+                stats["tiers"].get(3, 0),
+            )
 
-    log.info("TOTAL: %d processed | %d ok | %d partial | %d error",
-             total_stats["processed"], total_stats["ok"], total_stats["partial"], total_stats["error"])
-    log.info("Tier distribution: T1=%d T2=%d T3=%d",
-             total_stats["tiers"].get(
-                 1, 0,
-             ), total_stats["tiers"].get(2, 0), total_stats["tiers"].get(3, 0))
+    log.info(
+        "TOTAL: %d processed | %d ok | %d partial | %d error",
+        total_stats["processed"],
+        total_stats["ok"],
+        total_stats["partial"],
+        total_stats["error"],
+    )
+    log.info(
+        "Tier distribution: T1=%d T2=%d T3=%d",
+        total_stats["tiers"].get(
+            1, 0,
+        ),
+        total_stats["tiers"].get(2, 0),
+        total_stats["tiers"].get(3, 0),
+    )
 
     llm_calls = total_stats["tiers"].get(3, 0)
     total = total_stats["processed"]
 
     if total > 0:
         savings = ((total - llm_calls) / total) * 100
-        log.info("LLM calls: %d/%d (%.0f%% saved)", llm_calls, total, savings)
+        log.info(
+            "LLM calls: %d/%d (%.0f%% saved)",
+            llm_calls, total, savings,
+        )
 
     return total_stats
 
@@ -430,6 +545,7 @@ def stream_detail(
 
     try:
         attempted = set()
+
         while True:
             rows = pending_detail_jobs(conn, attempted)[:200]
 
@@ -450,22 +566,35 @@ def stream_detail(
                     )
 
                     try:
-                        stats = scrape_site_batch(conn, site, jobs, delay=delay)
+                        stats = scrape_site_batch(
+                            conn, site, jobs,
+                            delay=delay,
+                        )
                         attempted.update(stats["attempted_urls"])
                         total_ok += stats["ok"] + stats["partial"]
                         total_err += stats["error"]
-                        log.info("%s: %d ok, %d partial, %d error",
-                                 site, stats['ok'], stats['partial'], stats['error'])
+                        log.info(
+                            "%s: %d ok, %d partial, %d error",
+                            site,
+                            stats['ok'],
+                            stats['partial'],
+                            stats['error'],
+                        )
+
                     except Exception as e:
                         log.error("%s: CRASHED: %s", site, e)
 
-            upstream_finished = upstream_done is None or upstream_done.is_set()
+            upstream_finished = (
+                upstream_done is None
+                or upstream_done.is_set()
+            )
 
             if upstream_finished and not rows:
                 break
 
             if not rows:
                 time.sleep(poll_interval)
+
     finally:
         elapsed = time.time() - t0
 
@@ -478,7 +607,11 @@ def stream_detail(
         my_done.set()
 
 
-def run_enrichment(limit: int = 100, workers: int = 1, attempted: set[str] | None = None) -> dict:
+def run_enrichment(
+    limit: int = 100,
+    workers: int = 1,
+    attempted: set[str] | None = None,
+) -> dict:
     """Main entry point for detail page enrichment.
 
     Fetches pending jobs from the database (those without full_description),
@@ -496,8 +629,12 @@ def run_enrichment(limit: int = 100, workers: int = 1, attempted: set[str] | Non
 
     # URL resolution first
     url_stats = resolve_all_urls(conn)
-    log.info("URL resolution: %d resolved, %d absolute, %d failed",
-             url_stats["resolved"], url_stats["already_absolute"], url_stats["failed"])
+    log.info(
+        "URL resolution: %d resolved, %d absolute, %d failed",
+        url_stats["resolved"],
+        url_stats["already_absolute"],
+        url_stats["failed"],
+    )
 
     # WTTJ special handling
     wttj_count = conn.execute(
@@ -514,8 +651,17 @@ def run_enrichment(limit: int = 100, workers: int = 1, attempted: set[str] | Non
             log.info("WTTJ: %d URLs updated", updated)
 
     # Run the detail scraper
-    stats = _run_detail_scraper(conn, max_per_site=limit, workers=workers, attempted=attempted)
+    stats = _run_detail_scraper(
+        conn,
+        max_per_site=limit,
+        workers=workers,
+        attempted=attempted,
+    )
+
     if stats.get("deferred"):
-        log.warning("Enrichment: %d deferred jobs remain pending for a later run", stats["deferred"])
+        log.warning(
+            "Enrichment: %d deferred jobs remain pending for a later run",
+            stats["deferred"],
+        )
 
     return stats

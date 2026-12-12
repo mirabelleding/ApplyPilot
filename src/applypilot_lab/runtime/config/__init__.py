@@ -6,15 +6,25 @@ import re
 import shutil
 from pathlib import Path
 
-from applypilot_lab.runtime.infrastructure.browser import get_chrome_path, get_chrome_user_data
-from applypilot_lab.runtime.config.paths import ensure_dirs
 from applypilot_lab.runtime.config.loaders import (
-    load_profile, load_search_config, load_sites_config, load_blocked_sites,
-    load_blocked_sso, load_base_urls, title_excluded,
+    load_base_urls,
+    load_blocked_sites,
+    load_blocked_sso,
+    load_profile,
+    load_search_config,
+    load_sites_config,
+    title_excluded,
+)
+from applypilot_lab.runtime.config.paths import ensure_dirs
+from applypilot_lab.runtime.infrastructure.browser import (
+    get_chrome_path,
+    get_chrome_user_data,
 )
 
 # User data directory — all user-specific files live here
-APP_DIR = Path(os.environ.get("APPLYPILOT_DIR") or Path.home() / ".applypilot")
+APP_DIR = Path(
+    os.environ.get("APPLYPILOT_DIR") or Path.home() / ".applypilot",
+)
 
 # Core runtime paths
 DB_DIR = APP_DIR / "db"
@@ -45,7 +55,12 @@ def load_env():
 
 load_env()
 
-_tailor_resume = os.getenv("APPLYPILOT_TAILOR_RESUME", "true").strip().lower()
+_tailor_resume = (
+    os
+    .getenv("APPLYPILOT_TAILOR_RESUME", "true")
+    .strip()
+    .lower()
+)
 
 if _tailor_resume not in {"true", "false"}:
     raise ValueError("APPLYPILOT_TAILOR_RESUME must be true or false")
@@ -60,7 +75,9 @@ _simplify_enabled = (
 )
 
 if _simplify_enabled not in {"true", "false"}:
-    raise ValueError("APPLYPILOT_SIMPLIFY_ENABLED must be true or false")
+    raise ValueError(
+        "APPLYPILOT_SIMPLIFY_ENABLED must be true or false",
+    )
 
 SIMPLIFY_ENABLED = _simplify_enabled == "true"
 
@@ -79,38 +96,10 @@ PACKAGE_DIR = Path(__file__).resolve().parents[2]
 CONFIG_DIR = Path(__file__).parent / "resources"
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # ---------------------------------------------------------------------------
 # Default values — referenced across modules instead of magic numbers
 # ---------------------------------------------------------------------------
 from applypilot_lab.runtime.config.settings import _size_setting
-
 
 DEFAULTS = {
     "min_score": 7,
@@ -152,6 +141,7 @@ def get_llm_provider() -> str:
     """Return the configured preparation provider without probing credentials."""
     load_env()
     from applypilot_lab.automation.ai.llm.providers import provider_name
+
     return provider_name()
 
 
@@ -163,7 +153,12 @@ def get_agent_backend_name() -> str:
     """
     load_env()
 
-    configured = os.environ.get("APPLYPILOT_AGENT", "").strip().lower()
+    configured = (
+        os.environ
+        .get("APPLYPILOT_AGENT", "")
+        .strip()
+        .lower()
+    )
 
     if configured in AGENT_BACKENDS:
         return configured
@@ -193,6 +188,7 @@ def codex_login_status() -> tuple[bool, str]:
             capture_output=True,
             text=True,
         )
+
     except OSError as exc:
         return False, str(exc)
 
@@ -229,9 +225,11 @@ def get_tier() -> int:
 
     has_claude = shutil.which("claude") is not None
     has_codex = shutil.which("codex") is not None
+
     try:
         get_chrome_path()
         has_chrome = True
+
     except FileNotFoundError:
         has_chrome = False
 
@@ -275,10 +273,15 @@ def check_tier(required: int, feature: str) -> None:
             logged_in, detail = codex_login_status()
 
             if not logged_in:
-                missing.append(f"Codex login — run [bold]codex login[/bold] ({detail})")
+                missing.append(
+                    f"Codex login — run [bold]codex login[/bold] ({detail})",
+                )
 
         elif provider not in ("gemini", "openai", "local"):
-            missing.append("LLM provider — run [bold]applypilot init[/bold] to configure Gemini, OpenAI, local, or Codex")
+            missing.append(
+                'LLM provider — run [bold]applypilot init[/bold] to configure Gemini, '
+                'OpenAI, local, or Codex',
+            )
 
     if required >= 3:
         backend = get_agent_backend_name()
@@ -287,15 +290,23 @@ def check_tier(required: int, feature: str) -> None:
             logged_in, detail = codex_login_status()
 
             if not logged_in:
-                missing.append("Codex login — run [bold]codex login[/bold]")
+                missing.append(
+                    "Codex login — run [bold]codex login[/bold]",
+                )
 
         else:
             if not shutil.which("claude"):
-                missing.append("Claude Code CLI — install from [bold]https://claude.ai/code[/bold]")
+                missing.append(
+                    "Claude Code CLI — install from [bold]https://claude.ai/code[/bold]",
+                )
+
         try:
             get_chrome_path()
+
         except FileNotFoundError:
-            missing.append("Chrome/Chromium — install or set CHROME_PATH")
+            missing.append(
+                "Chrome/Chromium — install or set CHROME_PATH",
+            )
 
     _console.print(
         f"\n[red]'{feature}' requires {TIER_LABELS.get(required, f'Tier {required}')} (Tier {required}).[/red]\n"

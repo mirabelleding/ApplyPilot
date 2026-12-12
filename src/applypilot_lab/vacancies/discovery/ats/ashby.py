@@ -1,10 +1,17 @@
 """Ashby public Job Posting API discovery."""
-from applypilot_lab.vacancies.discovery.ats.crawler import fetch_json, normalized_job, plain_text, run_ats_crawl
+from applypilot_lab.vacancies.discovery.ats.crawler import (
+    fetch_json,
+    normalized_job,
+    plain_text,
+    run_ats_crawl,
+)
 from applypilot_lab.vacancies.discovery.ats.freshness import timestamp
 
 
 def fetch_board(slug: str, meta: dict) -> list[dict]:
-    payload = fetch_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
+    payload = fetch_json(
+        f"https://api.ashbyhq.com/posting-api/job-board/{slug}",
+    )
     jobs = []
     postings = payload["jobs"]
 
@@ -12,7 +19,10 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
         raise ValueError("invalid Ashby snapshot")
 
     for posting in postings:
-        locations = [posting.get("location"), posting.get("workplaceType")]
+        locations = [
+            posting.get("location"),
+            posting.get("workplaceType"),
+        ]
 
         for location in posting.get("secondaryLocations") or []:
             locations.append((
@@ -23,7 +33,9 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
 
         if posting.get("isRemote"):
             locations.append("Remote")
-        location = " | ".join(dict.fromkeys(loc for loc in locations if loc))
+        location = " | ".join(
+            dict.fromkeys(loc for loc in locations if loc),
+        )
         description = (
             posting.get("descriptionPlain")
             or plain_text(posting.get("descriptionHtml"))
@@ -38,7 +50,9 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
         )
 
         if not job:
-            raise ValueError("invalid posting in complete board snapshot")
+            raise ValueError(
+                "invalid posting in complete board snapshot",
+            )
         jobs.append(job)
 
     return jobs

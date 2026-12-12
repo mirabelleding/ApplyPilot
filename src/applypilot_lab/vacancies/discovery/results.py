@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 
+
 @dataclass(frozen=True)
 class DiscoveryResult:
     source: str
@@ -19,7 +20,9 @@ class DiscoveryResult:
     def from_provider(cls, source, result, elapsed=0.0):
         result = result or {}
         new = int(result.get("new", result.get("total_new", 0)))
-        existing = int(result.get("existing", result.get("total_existing", 0)))
+        existing = int(
+            result.get("existing", result.get("total_existing", 0)),
+        )
         errors = int(result.get("errors", 0))
         attempted = int(result.get(
             "attempted",
@@ -58,8 +61,14 @@ class DiscoveryResult:
             failed = attempted
         detail = (f"{result['deferred_queries']} query rounds deferred"
                   if result.get("deferred_queries") else "")
-        return cls(source, new, existing, errors, attempted, status, elapsed, detail,
-                   failed, max(0, errors - failed))
+
+        return cls(
+            source, new, existing,
+            errors, attempted, status,
+            elapsed, detail,
+            failed,
+            max(0, errors - failed),
+        )
 
     def as_dict(self):
         return asdict(self)
@@ -85,6 +94,9 @@ def summarize(results):
         "sources": [r.as_dict() for r in results],
         **{
             key: sum(getattr(r, key) for r in results)
-            for key in ("new", "existing", "errors", "attempted", "failed", "partial")
+            for key in (
+                "new", "existing", "errors",
+                "attempted", "failed", "partial",
+            )
         },
     }

@@ -11,25 +11,57 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Error, Locator, Page, TimeoutError, sync_playwright
 
-Status = Literal["ready", "unconfirmed", "not_detected", "ambiguous", "failed"]
+Status = Literal[
+    "ready",
+    "unconfirmed",
+    "not_detected",
+    "ambiguous",
+    "failed",
+]
 _STATUSES = frozenset({
     "ready", "unconfirmed", "not_detected", "ambiguous", "failed",
 })
 _REASONS = frozenset({
-    "multiple_controls", "continue_enabled", "readiness_not_confirmed",
-    "no_owned_controls", "browser_interaction_error", "invalid_target",
-    "target_not_unique", "cdp_connection_error", "page_changed", "ownership_changed",
-    "target_not_found", "multiple_matching_targets", "target_resolution_error",
-    "playwright_start_error", "activation_error", "readiness_check_error",
-    "control_detection_error", "ownership_check_error", "page_access_error",
+    "multiple_controls",
+    "continue_enabled",
+    "readiness_not_confirmed",
+    "no_owned_controls",
+    "browser_interaction_error",
+    "invalid_target",
+    "target_not_unique",
+    "cdp_connection_error",
+    "page_changed",
+    "ownership_changed",
+    "target_not_found",
+    "multiple_matching_targets",
+    "target_resolution_error",
+    "playwright_start_error",
+    "activation_error",
+    "readiness_check_error",
+    "control_detection_error",
+    "ownership_check_error",
+    "page_access_error",
 })
 _STAGES = frozenset({
-    "validate_target", "start_client", "connect", "resolve_target", "page_guard",
-    "detect_controls", "check_readiness", "check_activation", "verify_ownership",
-    "click", "poll_controls", "poll_readiness", "disconnect",
+    "validate_target",
+    "start_client",
+    "connect",
+    "resolve_target",
+    "page_guard",
+    "detect_controls",
+    "check_readiness",
+    "check_activation",
+    "verify_ownership",
+    "click",
+    "poll_controls",
+    "poll_readiness",
+    "disconnect",
 })
 _ERROR_TYPES = frozenset({
-    "timeout", "target_closed", "context_destroyed", "element_detached",
+    "timeout",
+    "target_closed",
+    "context_destroyed",
+    "element_detached",
     "playwright_error",
 })
 _NUMERIC_DIAGNOSTICS = (
@@ -61,7 +93,9 @@ class AutofillResult:
         return self.activated
 
     def to_dict(self) -> dict:
-        return asdict(self) | {"activation_attempted": self.activation_attempted}
+        return asdict(self) | {
+            "activation_attempted": self.activation_attempted,
+        }
 
 
 @dataclass(frozen=True)
@@ -72,7 +106,10 @@ class Controls:
 
     @property
     def ready(self) -> bool:
-        return self.advance is not None and self.advance.is_enabled(timeout=500)
+        return (
+            self.advance is not None
+            and self.advance.is_enabled(timeout=500)
+        )
 
 
 # Require local, visible branding in the same UI container. Playwright's role
@@ -121,7 +158,10 @@ def _owned_buttons(page: Page, name: str) -> list[Locator]:
         matches = frame.get_by_role("button", name=pattern)
 
         for button in matches.all():
-            if button.is_visible() and button.evaluate(_OWNERSHIP, timeout=500):
+            if button.is_visible() and button.evaluate(
+                _OWNERSHIP,
+                timeout=500,
+            ):
                 buttons.append(button)
 
     return buttons
@@ -164,15 +204,24 @@ def _error_type(error: Error) -> str:
     return "playwright_error"
 
 
-def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
-                  completion_timeout: float = 8.0) -> AutofillResult:
+def autofill_page(
+    page: Page,
+    *,
+    initialization_timeout: float = 3.0,
+    completion_timeout: float = 8.0,
+) -> AutofillResult:
     """Use visible controls only; never advance or submit the employer's form."""
     activated = click_completed = False
     stage = "page_guard"
     deadline = time.monotonic() + initialization_timeout
 
-    def outcome(status: Status, reason: str, *, ready: bool = False,
-                error_type: str | None = None) -> AutofillResult:
+    def outcome(
+        status: Status,
+        reason: str,
+        *,
+        ready: bool = False,
+        error_type: str | None = None,
+    ) -> AutofillResult:
         return AutofillResult(
             status,
             ready=ready,
@@ -192,24 +241,42 @@ def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
             if page.is_closed() or page.url != initial_url:
                 return outcome("ambiguous", "page_changed")
 
-            stage = "poll_controls" if activated else "detect_controls"
+            stage = (
+                "poll_controls"
+                if activated
+                else "detect_controls"
+            )
             controls = inspect_controls(page)
 
             if controls.ambiguous:
                 return outcome("ambiguous", "multiple_controls")
 
-            stage = "poll_readiness" if activated else "check_readiness"
+            stage = (
+                "poll_readiness"
+                if activated
+                else "check_readiness"
+            )
 
             if controls.ready:
-                return outcome("ready", "continue_enabled", ready=True)
+                return outcome(
+                    "ready", "continue_enabled",
+                    ready=True,
+                )
 
-            stage = "check_activation" if not activated else "poll_readiness"
+            stage = (
+                "check_activation"
+                if not activated
+                else "poll_readiness"
+            )
 
             if (not activated and time.monotonic() >= deadline
                 and controls.autofill is not None and controls.autofill.is_enabled(timeout=500)):
                 stage = "verify_ownership"
 
-                if not controls.autofill.evaluate(_OWNERSHIP, timeout=500):
+                if not controls.autofill.evaluate(
+                    _OWNERSHIP,
+                    timeout=500,
+                ):
                     return outcome("ambiguous", "ownership_changed")
 
                 # The click may take effect even if Playwright raises an error.
@@ -226,15 +293,23 @@ def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
                     or controls.autofill is not None
                     or controls.advance is not None
                 ):
-                    stage = "poll_readiness" if activated else "check_readiness"
+                    stage = (
+                        "poll_readiness"
+                        if activated
+                        else "check_readiness"
+                    )
 
-                    return outcome("unconfirmed", "readiness_not_confirmed")
+                    return outcome(
+                        "unconfirmed",
+                        "readiness_not_confirmed",
+                    )
 
                 stage = "detect_controls"
 
                 return outcome("not_detected", "no_owned_controls")
 
             time.sleep(0.25)
+
     except Error as error:
         reasons = {
             "page_guard": "page_access_error",
@@ -249,12 +324,16 @@ def autofill_page(page: Page, *, initialization_timeout: float = 3.0,
 
         # A failed observation after an attempted click is not proof that
         # autofill failed. Preserve the uncertain outcome without re-clicking.
-        return outcome("unconfirmed" if activated else "failed",
-                       reasons[stage], error_type=_error_type(error))
+        return outcome(
+            "unconfirmed" if activated else "failed",
+            reasons[stage],
+            error_type=_error_type(error),
+        )
 
 
 def _same_origin_path(left: str, right: str) -> bool:
     """Diagnostic only: compare origins and paths without logging URLs."""
+
     try:
         a, b = urlsplit(left), urlsplit(right)
 
@@ -262,6 +341,7 @@ def _same_origin_path(left: str, right: str) -> bool:
             (a.scheme, a.hostname, a.port, a.path)
             == (b.scheme, b.hostname, b.port, b.path)
         )
+
     except ValueError:
         return False
 
@@ -279,6 +359,7 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
             1 <= cdp_port <= 65535
             and urlsplit(page_url).scheme in {"http", "https"}
         )
+
     except ValueError:
         valid_target = False
 
@@ -296,9 +377,12 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
             stage = "connect"
             connect_started = time.monotonic()
             browser = playwright.chromium.connect_over_cdp(
-                f"http://127.0.0.1:{cdp_port}", timeout=3000,
+                f"http://127.0.0.1:{cdp_port}",
+                timeout=3000,
             )
-            connect_ms = round((time.monotonic() - connect_started) * 1000)
+            connect_ms = round(
+                (time.monotonic() - connect_started) * 1000,
+            )
             stage = "resolve_target"
             open_pages = [page for context in browser.contexts for page in context.pages
                           if not page.is_closed()]
@@ -319,7 +403,11 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
                     if not pages
                     else "multiple_matching_targets"
                 )
-                result = AutofillResult("ambiguous", reason=reason, stage=stage)
+                result = AutofillResult(
+                    "ambiguous",
+                    reason=reason,
+                    stage=stage,
+                )
 
             else:
                 result = autofill_page(pages[0])
@@ -327,6 +415,7 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
             # Stopping this client disconnects it from the existing worker
             # browser. Do not close the browser, context, or page.
             stage = "disconnect"
+
     except Error as error:
         kind = _error_type(error)
 
@@ -336,7 +425,9 @@ def simplify_autofill(cdp_port: int, page_url: str) -> dict:
 
         else:
             if stage == "connect":
-                connect_ms = round((time.monotonic() - connect_started) * 1000)
+                connect_ms = round(
+                    (time.monotonic() - connect_started) * 1000,
+                )
 
             reasons = {
                 "start_client": "playwright_start_error",
@@ -364,6 +455,7 @@ def _decode_outcome(value: object) -> dict | None:
     if isinstance(value, str):
         try:
             return _decode_outcome(json.loads(value))
+
         except ValueError:
             return None
 
@@ -381,9 +473,14 @@ def _decode_outcome(value: object) -> dict | None:
             return value
 
         for key in (
-            "structuredContent", "structured_content", "content", "text",
+            "structuredContent",
+            "structured_content",
+            "content", "text",
         ):
-            if (outcome := _decode_outcome(value.get(key))) is not None:
+            if (
+                (outcome := _decode_outcome(value.get(key)))
+                is not None
+            ):
                 return outcome
 
     return None
@@ -404,11 +501,17 @@ def format_outcome(value: object) -> str:
     attempted = result["activated"]
     completed = result.get("click_completed")
     completed = completed if type(completed) is bool else "unknown"
-    fields = [f"activation_attempted={attempted}", f"click_completed={completed}",
-              f"ready={result['ready']}"]
+    fields = [
+        f"activation_attempted={attempted}",
+        f"click_completed={completed}",
+        f"ready={result['ready']}",
+    ]
 
-    for key, allowed in (("stage", _STAGES), ("error_type", _ERROR_TYPES),
-                         ("cleanup_error", _ERROR_TYPES)):
+    for key, allowed in (
+        ("stage", _STAGES),
+        ("error_type", _ERROR_TYPES),
+        ("cleanup_error", _ERROR_TYPES),
+    ):
         value = result.get(key)
 
         if isinstance(value, str) and value in allowed:
@@ -420,4 +523,7 @@ def format_outcome(value: object) -> str:
         if type(value) is int and 0 <= value <= 10**9:
             fields.append(f"{key}={value}")
 
-    return f"SIMPLIFY:{result['status'].upper()} - {reason}; " + "; ".join(fields)
+    return (
+        f"SIMPLIFY:{result['status'].upper()} - {reason}; "
+        + "; ".join(fields)
+    )

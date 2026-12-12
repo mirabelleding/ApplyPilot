@@ -1,7 +1,13 @@
 import sqlite3
 from datetime import datetime, timezone
 
-from applypilot_lab.vacancies.discovery.ats.freshness import fresh_enough, init_board_health, reconcile_snapshot, record_health, timestamp
+from applypilot_lab.vacancies.discovery.ats.freshness import (
+    fresh_enough,
+    init_board_health,
+    reconcile_snapshot,
+    record_health,
+    timestamp,
+)
 from applypilot_lab.vacancies.discovery.locations import location_matches
 
 
@@ -20,7 +26,9 @@ def test_country_aware_remote():
         assert location_matches(loc, cfg), loc
 
     for loc in (
-        "Remote US", "Remote - California", "Remote Australia", "Remote",
+        "Remote US",
+        "Remote - California",
+        "Remote Australia", "Remote",
         "Remote except Canada",
         "Remote Canada - US only",
         "Hybrid San Francisco",
@@ -34,7 +42,10 @@ def test_country_aware_remote():
 
 def test_provider_timestamps():
     assert timestamp(1700000000000) == "2023-11-14T22:13:20+00:00"
-    assert timestamp("2026-12-01T00:00:00Z") == "2026-12-01T00:00:00+00:00"
+    assert (
+        timestamp("2026-12-01T00:00:00Z")
+        == "2026-12-01T00:00:00+00:00"
+    )
     assert timestamp("2026-12-01") is None
     assert fresh_enough({}, 24)
     assert not fresh_enough(
@@ -85,10 +96,14 @@ def test_snapshot_lifecycle_and_failure(tmp_path):
     )
     assert crawl([j],[j]) == (0,1)
     assert (
-        conn.execute("SELECT is_active, ats_missing_count, closed_at FROM jobs").fetchone()
+        conn.execute(
+            "SELECT is_active, ats_missing_count, closed_at FROM jobs",
+        ).fetchone()
         == (1,0,None)
     )
     assert (
-        conn.execute("SELECT consecutive_failures FROM ats_board_health").fetchone()[0]
+        conn.execute(
+            "SELECT consecutive_failures FROM ats_board_health",
+        ).fetchone()[0]
         == 0
     )

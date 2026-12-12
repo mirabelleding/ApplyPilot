@@ -27,14 +27,18 @@ def _kill_process_tree(pid: int) -> None:
         else:
             # Unix: kill entire process group
             import os
+
             try:
                 os.killpg(os.getpgid(pid), _signal.SIGKILL)
+
             except (ProcessLookupError, PermissionError):
                 # Process already gone or owned by another user
                 try:
                     os.kill(pid, _signal.SIGKILL)
+
                 except (ProcessLookupError, PermissionError):
                     pass
+
     except Exception:
         logger.debug(
             "Failed to kill process tree for PID %d",

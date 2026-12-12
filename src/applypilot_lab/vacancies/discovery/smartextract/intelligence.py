@@ -1,41 +1,72 @@
 """Intelligence."""
 
-import logging
 import json
+import logging
 from urllib.parse import urlsplit
+
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-from applypilot_lab.runtime.infrastructure.rate_limit import browser_budget, RateLimited
 from playwright.sync_api import sync_playwright
+
 from applypilot_lab.automation.ai.llm import get_client
-from applypilot_lab.automation.ai.llm.parsing import extract_scraping_json as extract_json
+from applypilot_lab.automation.ai.llm.parsing import (
+    extract_scraping_json as extract_json,
+)
+from applypilot_lab.runtime.infrastructure.rate_limit import RateLimited, browser_budget
 
 log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
 
-def _structured_response(url, status, resource_type, content_type, body):
+def _structured_response(
+    url,
+    status,
+    resource_type,
+    content_type,
+    body,
+):
     """Return JSON containers only; URL spelling alone is not evidence of data."""
     from urllib.parse import urlsplit
+
     if not 200 <= status < 300:
         return None
-    if resource_type in {"image", "font", "stylesheet", "script", "media"}:
+
+    if resource_type in {
+        "image",
+        "font",
+        "stylesheet",
+        "script",
+        "media",
+    }:
         return None
     mime = content_type.split(";", 1)[0].strip().lower()
+
     if mime.startswith(("image/", "audio/", "video/", "font/")) or mime in {
-        "text/html", "text/css", "application/javascript", "application/pdf",
-        "application/octet-stream", "text/javascript",
+        "text/html",
+        "text/css",
+        "application/javascript",
+        "application/pdf",
+        "application/octet-stream",
+        "text/javascript",
     }:
         return None
     path = urlsplit(url).path.lower()
+
     if set(path.split("/")) & {"logo", "logos", "favicon", "favicons"}:
         return None
+
     if not ("json" in mime or resource_type in {"xhr", "fetch"} or
-            "/api/" in path or "graphql" in path or "algolia" in url.lower()):
+            "/api/" in path or "graphql" in path or (
+                "algolia"
+                in url.lower()
+            )):
         return None
+
     try:
         data = json.loads(body)
+
     except (ValueError, TypeError):
         return None
+
     return data if isinstance(data, (dict, list)) and data else None
 
 
@@ -43,20 +74,31 @@ def _unique_structured(responses):
     """Deduplicate exact URL/payload pairs, preserving distinct pagination."""
     import hashlib
     seen = set()
+
     for response in responses:
         data = response.get("_raw_data")
+
         if not isinstance(data, (dict, list)) or not data:
             continue
+
         if not 200 <= response.get("status", 0) < 300:
             continue
-        key = (response.get("url"), hashlib.sha256(
-            json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).digest())
+        key = (
+            response.get("url"),
+            hashlib.sha256(
+                json.dumps(data, sort_keys=True, ensure_ascii=False).encode(),
+            ).digest(),
+        )
+
         if key not in seen:
             seen.add(key)
             yield response
 
 
-def collect_page_intelligence(url: str, headless: bool = True) -> dict:
+def collect_page_intelligence(
+    url: str,
+    headless: bool = True,
+) -> dict:
     """Load a page with Playwright and collect every signal a scraping engineer
     would look at in DevTools. Returns a structured intelligence report."""
     intel: dict = {
@@ -79,29 +121,53 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
         ct = response.headers.get("content-type", "")
         rurl = response.url
         kind = response.request.resource_type
+
         if kind in {"image", "font", "stylesheet", "script", "media"}:
             return
+
         if response.status == 429:
-            if urlsplit(rurl).hostname == host and kind in {"document", "xhr", "fetch"}:
+            if urlsplit(rurl).hostname == host and kind in {
+                "document",
+                "xhr",
+                "fetch",
+            }:
                 intel["rate_limited"] = True
+
             return
+
         if not 200 <= response.status < 300:
             return
         mime = ct.split(";", 1)[0].strip().lower()
+
         if mime.startswith(("image/", "audio/", "video/", "font/")) or mime in {
-            "text/html", "text/css", "application/javascript", "application/pdf",
-            "application/octet-stream", "text/javascript",
+            "text/html",
+            "text/css",
+            "application/javascript",
+            "application/pdf",
+            "application/octet-stream",
+            "text/javascript",
         }:
             return
+
         if not ("json" in mime or kind in {"xhr", "fetch"} or
                 "/api/" in rurl or "algolia" in rurl or "graphql" in rurl):
             return
+
         try:
             body = response.text()
-            data = _structured_response(rurl, response.status, kind, ct, body)
+            data = _structured_response(
+                rurl, response.status, kind,
+                ct, body,
+            )
+
             if data is not None:
-                captured_responses.append({"url": rurl, "status": response.status,
-                                           "size": len(body), "data": data})
+                captured_responses.append({
+                    "url": rurl,
+                    "status": response.status,
+                    "size": len(body),
+                    "data": data,
+                })
+
         except Exception:
             pass
 
@@ -112,14 +178,23 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
 
         with budget.slot():
             response = page.goto(url, timeout=60000)
+
             if response and response.status == 429:
                 budget.defer()
                 browser.close()
-                raise RateLimited(f"{host}: main page returned HTTP 429")
+                raise RateLimited(
+                    f"{host}: main page returned HTTP 429",
+                )
+
             try:
                 page.wait_for_load_state("networkidle", timeout=15000)
+
             except PlaywrightTimeoutError:
-                log.debug("%s: networkidle timed out; inspecting available content", host)
+                log.debug(
+                    "%s: networkidle timed out; inspecting available content",
+                    host,
+                )
+
             finally:
                 if intel["rate_limited"]:
                     budget.defer()
@@ -127,10 +202,13 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
         intel["page_title"] = page.title()
 
         # 1. JSON-LD
-        for el in page.query_selector_all('script[type="application/ld+json"]'):
+        for el in page.query_selector_all(
+            'script[type="application/ld+json"]',
+        ):
             try:
                 data = json.loads(el.inner_text())
                 intel["json_ld"].append(data)
+
             except Exception:
                 pass
 
@@ -140,6 +218,7 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
         if next_data:
             try:
                 intel["next_data"] = json.loads(next_data.inner_text())
+
             except Exception:
                 pass
 
@@ -271,7 +350,11 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
 
                     for key in list(obj.keys())[:15]:
                         val = obj[key]
-                        path = f"{path_prefix}.{key}" if path_prefix else key
+                        path = (
+                            f"{path_prefix}.{key}"
+                            if path_prefix
+                            else key
+                        )
 
                         if (
                             isinstance(val, list)
@@ -320,7 +403,10 @@ def collect_page_intelligence(url: str, headless: bool = True) -> dict:
                 _explore_nested(data, "")
         intel["api_responses"].append(summary)
 
-    intel["api_responses"] = list(_unique_structured(intel["api_responses"]))
+    intel["api_responses"] = list(
+        _unique_structured(intel["api_responses"]),
+    )
+
     return intel
 
 
@@ -347,6 +433,7 @@ def judge_api_responses(api_responses: list[dict]) -> list[dict]:
     """Use the LLM to filter API responses, keeping only job-relevant ones."""
 
     api_responses = list(_unique_structured(api_responses))
+
     if not api_responses:
         return []
 
@@ -393,11 +480,16 @@ def judge_api_responses(api_responses: list[dict]) -> list[dict]:
             verdict = extract_json(raw)
             is_relevant = verdict.get("relevant", False)
             reason = verdict.get("reason", "?")
-            log.info("Judge: %s -> %s (%s)", resp.get("url", "?")[:80],
-                     "KEEP" if is_relevant else "DROP", reason)
+            log.info(
+                "Judge: %s -> %s (%s)",
+                resp.get("url", "?")[:80],
+                "KEEP" if is_relevant else "DROP",
+                reason,
+            )
 
             if is_relevant:
                 relevant.append(resp)
+
         except Exception as e:
             log.warning(
                 "Judge ERROR for %s: %s -- keeping",

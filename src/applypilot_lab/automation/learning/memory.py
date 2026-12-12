@@ -11,10 +11,19 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from applypilot_lab.automation.learning.account_registry import (
+    SCHEMA as ACCOUNTS_SCHEMA,
+)
+from applypilot_lab.automation.learning.account_registry import (
+    known_accounts,
+    record_accounts,
+)
+from applypilot_lab.automation.learning.reflection import (
+    clean_text,
+    normalize,
+    parse_reflection,
+)
 from applypilot_lab.runtime import config
-from applypilot_lab.automation.learning.account_registry import SCHEMA as ACCOUNTS_SCHEMA
-from applypilot_lab.automation.learning.account_registry import known_accounts, record_accounts
-from applypilot_lab.automation.learning.reflection import clean_text, normalize, parse_reflection
 
 logger = logging.getLogger(__name__)
 _CHECKED = re.compile(
@@ -65,6 +74,7 @@ def _atomic_write(path: Path, text: str) -> None:
             os.fsync(stream.fileno())
 
         os.replace(temporary, path)
+
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -74,7 +84,11 @@ class Memory:
     """Shared database, generated views and human-confirmed applicant knowledge."""
 
     def __init__(self, app_dir: Path | None = None):
-        self.app_dir = Path(app_dir) if app_dir is not None else config.APP_DIR
+        self.app_dir = (
+            Path(app_dir)
+            if app_dir is not None
+            else config.APP_DIR
+        )
         self.root = self.app_dir / "learning"
         self.database = self.app_dir / "db" / "memory.db"
         self.open_issues = self.root / "OPEN_ISSUES.md"
@@ -97,13 +111,18 @@ class Memory:
 
             yield connection
             connection.commit()
+
         except BaseException:
             connection.rollback()
             raise
+
         finally:
             connection.close()
 
-    def _migrate_legacy(self, connection: sqlite3.Connection) -> str | None:
+    def _migrate_legacy(
+        self,
+        connection: sqlite3.Connection,
+    ) -> str | None:
         path = self.app_dir / "pending_questions.json"
 
         if not path.exists():
@@ -117,7 +136,10 @@ class Memory:
                 not isinstance(entries, list)
                 or any(not isinstance(item, dict) for item in entries)
             ):
-                raise ValueError("Expected a list of question records")
+                raise ValueError(
+                    "Expected a list of question records",
+                )
+
         except (OSError, ValueError):
             logger.warning(
                 "Legacy pending questions could not be migrated; retained %s",
@@ -129,9 +151,14 @@ class Memory:
         new_count = 0
 
         for item in entries:
-            payload = json.dumps(item, ensure_ascii=False, sort_keys=True)
+            payload = json.dumps(
+                item,
+                ensure_ascii=False,
+                sort_keys=True,
+            )
             new_count += connection.execute(
-                "INSERT OR IGNORE INTO legacy_questions VALUES (?)", (payload,)
+                "INSERT OR IGNORE INTO legacy_questions VALUES (?)",
+                (payload,),
             ).rowcount
 
         if new_count:
@@ -140,9 +167,12 @@ class Memory:
                    VALUES ('legacy-screening-questions', 'applicant_knowledge', ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET resolved=0,
                    occurrences=issues.occurrences + excluded.occurrences""",
-                ("Previously unresolved screening knowledge",
-                 "Review the migrated screening evidence and generalize any remaining "
-                 "knowledge gaps. The original records are retained in memory.db.", new_count),
+                (
+                    "Previously unresolved screening knowledge",
+                    "Review the migrated screening evidence and generalize any remaining "
+                    "knowledge gaps. The original records are retained in memory.db.",
+                    new_count,
+                ),
             )
 
         return raw
@@ -155,16 +185,25 @@ class Memory:
 
         try:
             # Do not delete a file changed since its committed import.
-            if path.exists() and path.read_text(encoding="utf-8") == raw:
+            if (
+                path.exists()
+                and path.read_text(encoding="utf-8") == raw
+            ):
                 path.unlink(missing_ok=True)
+
         except OSError:
-            logger.warning("Could not remove migrated legacy file %s", path)
+            logger.warning(
+                "Could not remove migrated legacy file %s",
+                path,
+            )
 
     def _read_checked(self, connection: sqlite3.Connection) -> None:
         if not self.open_issues.exists():
             return
 
-        for identity in _CHECKED.findall(self.open_issues.read_text(encoding="utf-8")):
+        for identity in _CHECKED.findall(
+            self.open_issues.read_text(encoding="utf-8"),
+        ):
             connection.execute(
                 "UPDATE issues SET resolved=1 WHERE id=?",
                 (identity,),
@@ -179,17 +218,26 @@ class Memory:
     def read_knowledge(self) -> str:
         try:
             return self.knowledge.read_text(encoding="utf-8")
+
         except FileNotFoundError:
             return "# Applicant Knowledge\n"
 
     def read_screening_answers(self) -> str:
         from applypilot_lab.automation.learning.semantic_retrieval.corpus import HEADER
+
         try:
             return self.screening_answers.read_text(encoding="utf-8")
+
         except FileNotFoundError:
             return HEADER
 
-    def resolution_snapshot(self, profile: dict) -> tuple[str, list[dict]]:
+    def resolution_snapshot(
+        self,
+        profile: dict,
+    ) -> tuple[
+        str,
+        list[dict],
+    ]:
         with self._transaction() as connection:
             self._read_checked(connection)
             legacy = self._migrate_legacy(connection)
@@ -198,22 +246,38 @@ class Memory:
             issues = [item for item in self._issues(connection)
                       if (
                           item["category"] == "applicant_knowledge"
-                          and item["id"] != "legacy-screening-questions"
+                          and (
+                              item["id"]
+                              != "legacy-screening-questions"
+                          )
                       )]
 
         self._remove_migrated(legacy)
 
         return knowledge, issues
 
-    def commit_resolution(self, profile: dict, original: str, updated: str,
-                          snapshot: list[dict], resolved: list[str], *,
-                          answer_snapshot: str | None = None,
-                          updated_answers: str | None = None) -> int:
+    def commit_resolution(
+        self,
+        profile: dict,
+        original: str,
+        updated: str,
+        snapshot: list[dict],
+        resolved: list[str],
+        *,
+        answer_snapshot: str | None = None,
+        updated_answers: str | None = None,
+    ) -> int:
         """Save human-approved sources, then close only unchanged applicant issues."""
+
         if (answer_snapshot is None) != (updated_answers is None):
-            raise ValueError("Both answer-bank snapshots are required")
+            raise ValueError(
+                "Both answer-bank snapshots are required",
+            )
+
         if updated_answers is not None:
-            from applypilot_lab.automation.learning.semantic_retrieval.corpus import parse_answers
+            from applypilot_lab.automation.learning.semantic_retrieval.corpus import (
+                parse_answers,
+            )
             parse_answers(updated_answers)
         expected = {
             item["id"]: item
@@ -229,20 +293,36 @@ class Memory:
 
         with self._transaction() as connection:
             if self.read_knowledge() != original:
-                raise ValueError("Knowledge changed during review; retry")
-            if answer_snapshot is not None and self.read_screening_answers() != answer_snapshot:
-                raise ValueError("Answer bank changed during review; retry")
+                raise ValueError(
+                    "Knowledge changed during review; retry",
+                )
+
+            if (
+                answer_snapshot is not None
+                and self.read_screening_answers() != answer_snapshot
+            ):
+                raise ValueError(
+                    "Answer bank changed during review; retry",
+                )
 
             self._read_checked(connection)
-            current = {item["id"]: item for item in self._issues(connection)}
+            current = {
+                item["id"]: item
+                for item in self._issues(connection)
+            }
             eligible = [
                 identity
                 for identity in resolved
                 if current.get(identity) == expected[identity]
             ]
+
             if updated != original:
                 _atomic_write(self.knowledge, updated)
-            if updated_answers is not None and updated_answers != answer_snapshot:
+
+            if (
+                updated_answers is not None
+                and updated_answers != answer_snapshot
+            ):
                 _atomic_write(self.screening_answers, updated_answers)
             connection.executemany(
                 "UPDATE issues SET resolved=1 WHERE id=?",
@@ -274,14 +354,25 @@ class Memory:
 
         return {"lessons": lessons, "accounts": accounts}
 
-    def _render(self, connection: sqlite3.Connection, profile: dict) -> None:
+    def _render(
+        self,
+        connection: sqlite3.Connection,
+        profile: dict,
+    ) -> None:
         issues = self._issues(connection)
         knowledge = self._knowledge(connection, profile)
-        lines = ["# Agent Memory", "", "Advisory observations; verify against current authoritative information.",
-                 "", "## Registered Accounts", ""]
+        lines = [
+            "# Agent Memory", "",
+            "Advisory observations; verify against current authoritative information.",
+            "",
+            "## Registered Accounts",
+            "",
+        ]
 
         if not knowledge["accounts"]:
-            lines.append("No accounts recorded for the configured portal identity.")
+            lines.append(
+                "No accounts recorded for the configured portal identity.",
+            )
 
         for account in knowledge["accounts"]:
             lines.append(f"- {_markdown(account['employer'] or 'Unknown employer')} — "
@@ -290,7 +381,9 @@ class Memory:
         lines.extend(("", "## Lessons", ""))
 
         for lesson in knowledge["lessons"]:
-            lines.append(f"- {_markdown(lesson['category'])}: {_markdown(lesson['observation'])}")
+            lines.append(
+                f"- {_markdown(lesson['category'])}: {_markdown(lesson['observation'])}",
+            )
 
         _atomic_write(self.memory, "\n".join(lines) + "\n")
 
@@ -299,10 +392,13 @@ class Memory:
 
             return
 
-        lines = ["# Open Issues", "", "Run `applypilot --agent-resolve` for applicant knowledge; "
-                 "resolve other issues offline in the instructions or code. "
-                 "Check an item to acknowledge resolution; unresolved issues can reopen. "
-                 "Deleting this file alone does not resolve issues."]
+        lines = [
+            "# Open Issues", "",
+            "Run `applypilot --agent-resolve` for applicant knowledge; "
+                     "resolve other issues offline in the instructions or code. "
+                     "Check an item to acknowledge resolution; unresolved issues can reopen. "
+                     "Deleting this file alone does not resolve issues.",
+        ]
         categories = {
             "applicant_knowledge": "Applicant knowledge",
             "instructions": "Instructions",
@@ -310,7 +406,11 @@ class Memory:
         }
 
         for category, label in categories.items():
-            matching = [item for item in issues if item["category"] == category]
+            matching = [
+                item
+                for item in issues
+                if item["category"] == category
+            ]
 
             if not matching:
                 continue
@@ -366,7 +466,9 @@ class Memory:
                     item["id"] == "legacy-screening-questions"
                     for item in data["open_issues"]
                 ):
-                    records = connection.execute("SELECT payload FROM legacy_questions LIMIT 12")
+                    records = connection.execute(
+                        "SELECT payload FROM legacy_questions LIMIT 12",
+                    )
                     data["legacy_question_evidence"] = [
                         clean_text(
                             json.loads(row[0]).get("question"),
@@ -406,7 +508,10 @@ class Memory:
                 "id": "unreported-screening-knowledge",
                 "category": "instructions",
                 "title": "Unidentified screening knowledge gap",
-                "detail": "An attempt reported missing information without explaining the underlying gap.",
+                "detail": (
+                    'An attempt reported missing information without explaining the '
+                    'underlying gap.'
+                ),
             })
 
         success = ((outcome == "applied" and not dry_run and
@@ -419,14 +524,19 @@ class Memory:
         with self._transaction() as connection:
             self._read_checked(connection)
             legacy = self._migrate_legacy(connection)
-            connection.execute("INSERT INTO reflections (outcome, payload) VALUES (?, ?)",
-                               (
-                                   outcome,
-                                   json.dumps(reflection, ensure_ascii=False),
-                               ))
+            connection.execute(
+                "INSERT INTO reflections (outcome, payload) VALUES (?, ?)",
+                (
+                    outcome,
+                    json.dumps(reflection, ensure_ascii=False),
+                ),
+            )
 
             # Registration and authentication are independent of application outcome.
-            record_accounts(connection, profile, reflection["accounts"])
+            record_accounts(
+                connection, profile,
+                reflection["accounts"],
+            )
 
             if success:
                 for category, observation in {
@@ -437,10 +547,17 @@ class Memory:
                         """INSERT INTO lessons (category, observation_key, observation) VALUES (?, ?, ?)
                            ON CONFLICT(category, observation_key) DO UPDATE SET
                            occurrences=lessons.occurrences+1, last_seen=CURRENT_TIMESTAMP""",
-                        (category, normalize(observation), observation),
+                        (
+                            category,
+                            normalize(observation),
+                            observation,
+                        ),
                     )
 
-            reported = {item["id"]: item for item in reflection["issues"]}
+            reported = {
+                item["id"]: item
+                for item in reflection["issues"]
+            }
 
             for item in reported.values():
                 connection.execute(
@@ -461,6 +578,7 @@ class Memory:
 def load_agent_context(profile: dict, job: dict | None = None) -> str:
     try:
         return Memory().context(profile, job)
+
     except (OSError, sqlite3.Error, ValueError):
         logger.exception("Could not load agent memory")
 
@@ -471,16 +589,24 @@ def load_applicant_knowledge() -> str:
     return Memory().read_knowledge()
 
 
-def record_agent_reflection(output: str, outcome: str, *, dry_run: bool = False,
-                            profile: dict | None = None) -> None:
+def record_agent_reflection(
+    output: str,
+    outcome: str,
+    *,
+    dry_run: bool = False,
+    profile: dict | None = None,
+) -> None:
     try:
         Memory().record(
             output, outcome,
             profile if profile is not None else config.load_profile(),
             dry_run=dry_run,
         )
+
     except Exception:
-        logger.exception("Could not persist agent reflection; application outcome is unchanged")
+        logger.exception(
+            "Could not persist agent reflection; application outcome is unchanged",
+        )
 
 
 def count_open_issues() -> int | None:
@@ -498,11 +624,18 @@ def count_open_issues() -> int | None:
         )
 
         try:
-            return connection.execute("SELECT COUNT(*) FROM issues WHERE resolved=0").fetchone()[0]
+            return connection.execute(
+                "SELECT COUNT(*) FROM issues WHERE resolved=0",
+            ).fetchone()[0]
+
         finally:
             connection.close()
+
     except sqlite3.Error:
-        logger.warning("Could not count open agent issues", exc_info=True)
+        logger.warning(
+            "Could not count open agent issues",
+            exc_info=True,
+        )
 
         return None
 
@@ -512,5 +645,6 @@ def read_open_issues() -> str:
 
     try:
         return path.read_text(encoding="utf-8")
+
     except FileNotFoundError:
         return "No open agent issues.\n"

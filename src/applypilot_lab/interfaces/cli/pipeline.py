@@ -2,14 +2,19 @@
 from __future__ import annotations
 
 from typing import Optional
+
 import typer
-from applypilot_lab.interfaces.cli.bootstrap import _bootstrap
 from rich import get_console
+
+from applypilot_lab.interfaces.cli.bootstrap import _bootstrap
 
 console = get_console()
 
 
-VALID_STAGES = ("discover", "enrich", "score", "tailor", "cover", "pdf")
+VALID_STAGES = (
+    "discover", "enrich", "score",
+    "tailor", "cover", "pdf",
+)
 
 
 def run(
@@ -27,13 +32,20 @@ def run(
     ),
     workers: int = typer.Option(
         1, "--workers", "-w",
-        min=1, help="Default enrichment threads; discovery is capped by search configuration.",
+        min=1,
+        help="Default enrichment threads; discovery is capped by search configuration.",
     ),
     discovery_workers: Optional[int] = typer.Option(
-        None, "--discovery-workers", min=1, help="Override discovery worker count. Request budgets still apply.",
+        None,
+        "--discovery-workers",
+        min=1,
+        help="Override discovery worker count. Request budgets still apply.",
     ),
     enrichment_workers: Optional[int] = typer.Option(
-        None, "--enrichment-workers", min=1, help="Override enrichment worker count.",
+        None,
+        "--enrichment-workers",
+        min=1,
+        help="Override enrichment worker count.",
     ),
     stream: bool = typer.Option(
         False, "--stream",
@@ -76,12 +88,18 @@ def run(
 
     from applypilot_lab.runtime.config import load_search_config
     from applypilot_lab.runtime.config.schemas import ConfigError, validate_sources
+
     try:
         validate_sources(source)
 
-        if source and "discover" not in stage_list and "all" not in stage_list:
+        if (
+            source
+            and "discover" not in stage_list
+            and "all" not in stage_list
+        ):
             raise ConfigError("--source requires the discover stage")
         load_search_config()
+
     except ConfigError as exc:
         console.print(str(exc), style="red", markup=False)
         raise typer.Exit(code=1) from None

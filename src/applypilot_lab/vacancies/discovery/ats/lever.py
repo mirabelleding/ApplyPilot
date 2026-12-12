@@ -1,5 +1,10 @@
 """Lever public Postings API discovery."""
-from applypilot_lab.vacancies.discovery.ats.crawler import fetch_json, normalized_job, plain_text, run_ats_crawl
+from applypilot_lab.vacancies.discovery.ats.crawler import (
+    fetch_json,
+    normalized_job,
+    plain_text,
+    run_ats_crawl,
+)
 from applypilot_lab.vacancies.discovery.ats.freshness import timestamp
 
 
@@ -19,7 +24,10 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
 
         if not isinstance(page, list):
             raise ValueError("invalid Lever snapshot")
-        ids = [item.get("id") or item.get("hostedUrl") for item in page]
+        ids = [
+            item.get("id") or item.get("hostedUrl")
+            for item in page
+        ]
 
         if len(ids) != len(set(ids)) or seen_ids.intersection(ids):
             raise ValueError("repeated Lever page")
@@ -40,7 +48,9 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
             *(cats.get("allLocations") or []),
             posting.get("workplaceType"),
         ]
-        location = " | ".join(dict.fromkeys(loc for loc in locations if loc))
+        location = " | ".join(
+            dict.fromkeys(loc for loc in locations if loc),
+        )
         parts = [plain_text(posting.get("description"))]
 
         for section in posting.get("lists") or []:
@@ -49,12 +59,19 @@ def fetch_board(slug: str, meta: dict) -> list[dict]:
                 plain_text(section.get("content")),
             ]
         parts.append(plain_text(posting.get("additional")))
-        job = normalized_job(posting.get("text"), location, "\n".join(p for p in parts if p),
-                             posting.get("hostedUrl"), posting.get("applyUrl"),
-                             posted_at=timestamp(posting.get("createdAt")))
+        job = normalized_job(
+            posting.get("text"),
+            location,
+            "\n".join(p for p in parts if p),
+            posting.get("hostedUrl"),
+            posting.get("applyUrl"),
+            posted_at=timestamp(posting.get("createdAt")),
+        )
 
         if not job:
-            raise ValueError("invalid posting in complete board snapshot")
+            raise ValueError(
+                "invalid posting in complete board snapshot",
+            )
         jobs.append(job)
 
     return jobs

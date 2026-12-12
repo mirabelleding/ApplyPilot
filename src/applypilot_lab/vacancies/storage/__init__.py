@@ -1,4 +1,8 @@
 """Vacancy database API."""
-from applypilot_lab.vacancies.storage.connection import get_connection, close_connection
-from applypilot_lab.vacancies.storage.schema import init_db, ensure_columns
-from applypilot_lab.vacancies.storage.repository import get_stats, store_jobs, get_jobs_by_stage
+from applypilot_lab.vacancies.storage.connection import close_connection, get_connection
+from applypilot_lab.vacancies.storage.repository import (
+    get_jobs_by_stage,
+    get_stats,
+    store_jobs,
+)
+from applypilot_lab.vacancies.storage.schema import ensure_columns, init_db

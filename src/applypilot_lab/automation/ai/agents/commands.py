@@ -2,10 +2,12 @@
 
 import shlex
 from pathlib import Path
-from applypilot_lab.runtime import config
+
 from applypilot_lab.automation.ai.agents.backends import get_agent_backend
-from applypilot_lab.runtime.infrastructure.browser import BASE_CDP_PORT
 from applypilot_lab.automation.ai.agents.mcp import _make_codex_overrides
+from applypilot_lab.runtime import config
+from applypilot_lab.runtime.infrastructure.browser import BASE_CDP_PORT
+
 
 def build_manual_command(
     *,

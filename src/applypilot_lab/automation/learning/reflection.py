@@ -9,8 +9,14 @@ from applypilot_lab.automation.learning.account_registry import EVENTS, canonica
 
 MARKER = re.compile(r"^REFLECTION:[ \t]*(.+)$", re.MULTILINE)
 ISSUE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-ISSUE_CATEGORIES = ("applicant_knowledge", "instructions", "technical")
-LESSON_CATEGORIES = ("field_semantics", "form_validation", "document_handling")
+ISSUE_CATEGORIES = (
+    "applicant_knowledge",
+    "instructions", "technical",
+)
+LESSON_CATEGORIES = (
+    "field_semantics", "form_validation",
+    "document_handling",
+)
 
 PROTOCOL = """== POST-EXECUTION REFLECTION ==
 After the workflow ends (including failure, exclusion, dry run or an
@@ -98,6 +104,7 @@ def parse_reflection(output: str) -> dict:
 
             if isinstance(decoded, dict):
                 payload = decoded
+
         except (ValueError, TypeError):
             pass
 
@@ -124,7 +131,12 @@ def parse_reflection(output: str) -> dict:
         title = clean_text(item.get("title"), 120)
         detail = clean_text(item.get("detail"), 600)
 
-        if identity and category in ISSUE_CATEGORIES and title and detail:
+        if (
+            identity
+            and category in ISSUE_CATEGORIES
+            and title
+            and detail
+        ):
             result["issues"].append({
                 "id": identity,
                 "category": category,

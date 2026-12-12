@@ -22,7 +22,6 @@ from applypilot_lab.automation.learning.semantic_retrieval.vector_index import (
     VectorIndex,
 )
 
-
 DEFAULT_EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 
 _STOP_WORDS = set(
@@ -39,7 +38,8 @@ class EmbeddingEncoder(Protocol):
     def key(self) -> str: ...
 
     def passages(
-        self, texts: list[str],
+        self,
+        texts: list[str],
     ) -> Iterable[np.ndarray]: ...
 
     def query(self, text: str) -> np.ndarray: ...
@@ -164,7 +164,9 @@ class SemanticRetriever:
                 value = _normalize_embedding(raw)
 
                 if value.shape != query_vector.shape:
-                    raise ValueError("Unexpected embedding dimensions")
+                    raise ValueError(
+                        "Unexpected embedding dimensions",
+                    )
 
                 vectors[digest(entry.search_text)] = value.tobytes()
 
@@ -192,7 +194,9 @@ class SemanticRetriever:
             or not question.strip()
             or len(question) > 4000
         ):
-            raise ValueError("Question must contain 1–4000 characters")
+            raise ValueError(
+                "Question must contain 1–4000 characters",
+            )
 
         if not isinstance(limit, int) or not 1 <= limit <= 5:
             raise ValueError("Limit must be between 1 and 5")

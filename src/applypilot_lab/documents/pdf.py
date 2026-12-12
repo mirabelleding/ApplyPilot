@@ -8,8 +8,8 @@ is LaTeX, it is compiled directly with a local LaTeX engine.
 import logging
 from pathlib import Path
 
-from applypilot_lab.runtime.config import TAILORED_DIR
 from applypilot_lab.documents.resume import compile_latex_to_pdf
+from applypilot_lab.runtime.config import TAILORED_DIR
 
 log = logging.getLogger(__name__)
 
@@ -148,7 +148,11 @@ def parse_entries(text: str) -> list[dict]:
             # New entry
             if current:
                 entries.append(current)
-            current = {"title": stripped, "subtitle": "", "bullets": []}
+            current = {
+                "title": stripped,
+                "subtitle": "",
+                "bullets": [],
+            }
 
         elif current and not current["subtitle"]:
             current["subtitle"] = stripped
@@ -196,7 +200,11 @@ def build_html(resume: dict) -> str:
 
         for e in entries:
             bullets = "".join(f"<li>{b}</li>" for b in e["bullets"])
-            subtitle = f'<div class="entry-subtitle">{e["subtitle"]}</div>' if e["subtitle"] else ""
+            subtitle = (
+                f'<div class="entry-subtitle">{e["subtitle"]}</div>'
+                if e["subtitle"]
+                else ""
+            )
             items += f'<div class="entry"><div class="entry-title">{e["title"]}</div>{subtitle}<ul>{bullets}</ul></div>'
         exp_html = f'<div class="section"><div class="section-title">Experience</div>{items}</div>'
 
@@ -209,7 +217,11 @@ def build_html(resume: dict) -> str:
 
         for e in entries:
             bullets = "".join(f"<li>{b}</li>" for b in e["bullets"])
-            subtitle = f'<div class="entry-subtitle">{e["subtitle"]}</div>' if e["subtitle"] else ""
+            subtitle = (
+                f'<div class="entry-subtitle">{e["subtitle"]}</div>'
+                if e["subtitle"]
+                else ""
+            )
             items += f'<div class="entry"><div class="entry-title">{e["title"]}</div>{subtitle}<ul>{bullets}</ul></div>'
         proj_html = f'<div class="section"><div class="section-title">Projects</div>{items}</div>'
 
@@ -228,11 +240,19 @@ def build_html(resume: dict) -> str:
 
     # Contact line parsing
     contact = resume["contact"]
-    contact_parts = [p.strip() for p in contact.split("|")] if contact else []
+    contact_parts = (
+        [p.strip() for p in contact.split("|")]
+        if contact
+        else []
+    )
     contact_html = " &nbsp;|&nbsp; ".join(contact_parts)
 
     # Location line (may be empty)
-    location_html = f'<div class="location">{resume["location"]}</div>' if resume["location"] else ""
+    location_html = (
+        f'<div class="location">{resume["location"]}</div>'
+        if resume["location"]
+        else ""
+    )
 
     return f"""<!DOCTYPE html>
 <html>
@@ -374,7 +394,12 @@ def render_pdf(html: str, output_path: str) -> None:
         page.pdf(
             path=output_path,
             format="Letter",
-            margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
+            margin={
+                "top": "0",
+                "right": "0",
+                "bottom": "0",
+                "left": "0",
+            },
             print_background=True,
         )
         browser.close()
@@ -383,7 +408,9 @@ def render_pdf(html: str, output_path: str) -> None:
 # ── Public API ───────────────────────────────────────────────────────────
 
 def convert_to_pdf(
-    text_path: Path, output_path: Path | None = None, html_only: bool = False
+    text_path: Path,
+    output_path: Path | None = None,
+    html_only: bool = False,
 ) -> Path:
     """Convert a text resume/cover letter to PDF.
 
@@ -437,7 +464,10 @@ def batch_convert(limit: int = 50) -> int:
     """
 
     if not TAILORED_DIR.exists():
-        log.warning("Tailored directory does not exist: %s", TAILORED_DIR)
+        log.warning(
+            "Tailored directory does not exist: %s",
+            TAILORED_DIR,
+        )
 
         return 0
 
@@ -478,6 +508,7 @@ def batch_convert(limit: int = 50) -> int:
         try:
             convert_to_pdf(f)
             converted += 1
+
         except Exception as e:
             log.error("Failed to convert %s: %s", f.name, e)
 

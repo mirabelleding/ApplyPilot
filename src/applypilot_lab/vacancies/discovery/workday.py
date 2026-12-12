@@ -19,15 +19,18 @@ from html.parser import HTMLParser
 
 import yaml
 
-from applypilot_lab.runtime.infrastructure.rate_limit import budget_for, RateLimited
-from applypilot_lab.vacancies.discovery import workday_cache
-
-from applypilot_lab.vacancies.exclusions import EmployerExclusions, employer_name, remember_employer
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.config import CONFIG_DIR
+from applypilot_lab.runtime.infrastructure.rate_limit import RateLimited, budget_for
+from applypilot_lab.vacancies.discovery import workday_cache
+from applypilot_lab.vacancies.discovery.locations import remote_allowed
+from applypilot_lab.vacancies.exclusions import (
+    EmployerExclusions,
+    employer_name,
+    remember_employer,
+)
 from applypilot_lab.vacancies.storage.connection import get_connection
 from applypilot_lab.vacancies.storage.schema import init_db
-from applypilot_lab.vacancies.discovery.locations import remote_allowed
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +105,10 @@ class _HTMLStripper(HTMLParser):
             self._skip = True
 
         elif tag in (
-            "br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+            "br", "p", "div",
+            "li", "tr", "h1",
+            "h2", "h3", "h4",
+            "h5", "h6",
         ):
             self._parts.append("\n")
 
@@ -179,7 +185,10 @@ def setup_proxy(proxy_str: str | None) -> None:
 def _urlopen(req, timeout=30):
     """Pace Workday across all employer tenants, respecting server cooldowns."""
     opener = _opener.open if _opener else urllib.request.urlopen
-    return budget_for("workday").call(lambda: opener(req, timeout=timeout))
+
+    return budget_for("workday").call(
+        lambda: opener(req, timeout=timeout),
+    )
 
 
 # -- Workday API -------------------------------------------------------------
@@ -246,10 +255,14 @@ def search_employer(
     page_size = 20
     max_pages = 25  # Cap at 500 results
     total = None
+
     if outcome is None:
         outcome = {}
     outcome.update(pages=0, error=None)
-    exclude_titles = config.load_search_config().get("exclude_titles", [])
+    exclude_titles = config.load_search_config().get(
+        "exclude_titles",
+        [],
+    )
 
     while True:
         try:
@@ -258,6 +271,7 @@ def search_employer(
                 limit=page_size,
                 offset=offset,
             )
+
         except Exception as e:
             log.error(
                 "%s: API error at offset %d: %s",
@@ -267,6 +281,7 @@ def search_employer(
             break
 
         outcome["pages"] += 1
+
         if total is None:
             total = data.get("total", 0)
             log.info("%s: %d total results", employer["name"], total)
@@ -317,26 +332,51 @@ def search_employer(
             break
 
     if outcome.get("error"):
-        log.warning("%s: %s search (%d successful pages, %d jobs retained)",
-                    employer["name"], "partial" if outcome["pages"] else "failed",
-                    outcome["pages"], len(all_jobs))
+        log.warning(
+            "%s: %s search (%d successful pages, %d jobs retained)",
+            employer["name"],
+            "partial" if outcome["pages"] else "failed",
+            outcome["pages"],
+            len(all_jobs),
+        )
+
     else:
-        log.info("%s: %d jobs found%s", employer["name"], len(all_jobs),
-                 " (filtered)" if location_filter else "")
+        log.info(
+            "%s: %d jobs found%s",
+            employer["name"],
+            len(all_jobs),
+            " (filtered)" if location_filter else "",
+        )
 
     return all_jobs
 
 
 # -- Fetch details -----------------------------------------------------------
 
-def _fetch_one_detail(employer: dict, job: dict, conn=None, cache_hours=24) -> dict:
+def _fetch_one_detail(
+    employer: dict,
+    job: dict,
+    conn=None,
+    cache_hours=24,
+) -> dict:
     """Fetch detail for a single job."""
+
     try:
-        detail = workday_cache.load(conn, employer, job, cache_hours) if conn is not None else None
+        detail = (
+            workday_cache.load(conn, employer, job, cache_hours)
+            if conn is not None
+            else None
+        )
+
         if detail is None:
             detail = workday_detail(employer, job["external_path"])
-            if not isinstance(detail.get("jobPostingInfo"), dict) or not detail["jobPostingInfo"].get("jobDescription"):
+
+            if (
+                not isinstance(detail.get("jobPostingInfo"), dict)
+                or not detail["jobPostingInfo"].get("jobDescription")
+            ):
                 raise ValueError("missing Workday job detail")
+
             if conn is not None and cache_hours:
                 workday_cache.save(conn, employer, job, detail)
         info = detail["jobPostingInfo"]
@@ -356,9 +396,18 @@ def _fetch_one_detail(employer: dict, job: dict, conn=None, cache_hours=24) -> d
     return job
 
 
-def fetch_details(employer: dict, jobs: list[dict], conn=None, cache_hours=24) -> list[dict]:
+def fetch_details(
+    employer: dict,
+    jobs: list[dict],
+    conn=None,
+    cache_hours=24,
+) -> list[dict]:
     """Fetch full description + apply URL for each job sequentially."""
-    log.info("%s: fetching details for %d jobs...", employer["name"], len(jobs))
+    log.info(
+        "%s: fetching details for %d jobs...",
+        employer["name"],
+        len(jobs),
+    )
 
     completed = 0
     errors = 0
@@ -374,8 +423,13 @@ def fetch_details(employer: dict, jobs: list[dict], conn=None, cache_hours=24) -
         if completed % 20 == 0 or completed == len(jobs):
             elapsed = time.time() - t0
             rate = completed / elapsed if elapsed > 0 else 0
-            log.info("%s: %d/%d (%d errors) [%.1f jobs/sec]",
-                     employer["name"], completed, len(jobs), errors, rate)
+            log.info(
+                "%s: %d/%d (%d errors) [%.1f jobs/sec]",
+                employer["name"],
+                completed,
+                len(jobs),
+                errors, rate,
+            )
 
     elapsed = time.time() - t0
     log.info(
@@ -416,13 +470,18 @@ def store_results(
 
         description = job.get("full_description", "")
         short_desc = description[:500] if description else None
-        full_description = description if len(description) > 200 else None
+        full_description = (
+            description
+            if len(description) > 200
+            else None
+        )
         detail_scraped_at = now if full_description else None
         detail_error = job.get("detail_error")
 
         employer = employer_name(job.get("employer_name"))
         site = employer or "Corporate"
         remember_employer(conn, url, employer, authoritative=True)
+
         if exclusions.matches(employer or job.get("employer_key")):
             continue
         strategy = "workday_api"
@@ -432,12 +491,21 @@ def store_results(
                 "INSERT INTO jobs (url, title, salary, description, location, site, strategy, "
                 "discovered_at, full_description, application_url, detail_scraped_at, detail_error, employer) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (url, job.get("title"), None, short_desc, job.get("location"),
-                 site, strategy, now, full_description, url, detail_scraped_at, detail_error, employer),
+                (
+                    url,
+                    job.get("title"),
+                    None, short_desc,
+                    job.get("location"),
+                    site, strategy, now,
+                    full_description, url, detail_scraped_at,
+                    detail_error, employer,
+                ),
             )
             new += 1
+
         except sqlite3.IntegrityError:
             existing += 1
+
             if full_description:
                 conn.execute("""UPDATE jobs SET full_description=COALESCE(full_description, ?),
                     description=COALESCE(description, ?), application_url=COALESCE(application_url, ?),
@@ -471,8 +539,13 @@ def _process_one(
             reject_locs=reject_locs,
             outcome=outcome,
         )
+
     except Exception as e:
-        log.error("%s: ERROR searching '%s': %s", emp["name"], search_text, e)
+        log.error(
+            "%s: ERROR searching '%s': %s",
+            emp["name"],
+            search_text, e,
+        )
 
         return {
             "employer": emp["name"],
@@ -491,16 +564,30 @@ def _process_one(
             "found": 0,
             "new": 0,
             "existing": 0,
-            **({"error": outcome["error"], "failed": not outcome.get("pages")}
+            **({
+                "error": outcome["error"],
+                "failed": not outcome.get("pages"),
+            }
                if outcome.get("error") else {}),
         }
 
-    search_cfg = config.load_search_config() if search_cfg is None else search_cfg
+    search_cfg = (
+        config.load_search_config()
+        if search_cfg is None
+        else search_cfg
+    )
     conn = get_connection()
     detail_error = None
+
     try:
-        jobs = fetch_details(emp, jobs, conn,
-                             search_cfg.get("discovery", {}).get("workday_detail_cache_hours", 24))
+        jobs = fetch_details(
+            emp, jobs, conn,
+            search_cfg.get("discovery", {}).get(
+                "workday_detail_cache_hours",
+                24,
+            ),
+        )
+
     except Exception as e:
         log.error(
             "%s: ERROR fetching details for '%s': %s",
@@ -508,7 +595,10 @@ def _process_one(
         )
         detail_error = str(e)
 
-    detail_failures = sum(bool(job.get("detail_error")) for job in jobs)
+    detail_failures = sum(
+        bool(job.get("detail_error"))
+        for job in jobs
+    )
     jobs = [
         job for job in jobs
         if remote_allowed(
@@ -520,7 +610,11 @@ def _process_one(
         )
     ]
     new, existing = store_results(conn, jobs, employers, search_cfg)
-    log.info("%s: %d new, %d already in DB", emp["name"], new, existing)
+    log.info(
+        "%s: %d new, %d already in DB",
+        emp["name"],
+        new, existing,
+    )
 
     return {
         "employer": emp["name"],
@@ -528,8 +622,14 @@ def _process_one(
         "found": len(jobs),
         "new": new,
         "existing": existing,
-        **({"error": outcome.get("error") or detail_error or f"{detail_failures} detail failures",
-            "failed": False} if outcome.get("error") or detail_error or detail_failures else {}),
+        **({
+            "error": (
+                outcome.get("error")
+                or detail_error
+                or f"{detail_failures} detail failures"
+            ),
+            "failed": False,
+        } if outcome.get("error") or detail_error or detail_failures else {}),
     }
 
 
@@ -573,16 +673,23 @@ def scrape_employers(
 
     exclusions = EmployerExclusions(search_cfg)
     valid_keys = [k for k in employer_keys if k in employers
-                  and not exclusions.matches(employers[k].get("name") or k)]
+                  and not exclusions.matches((
+                      employers[k].get("name")
+                      or k
+                  ))]
 
     if workers > 1 and len(valid_keys) > 1:
         # Parallel mode
         completed = 0
-        with ThreadPoolExecutor(max_workers=min(workers, len(valid_keys))) as pool:
+        with ThreadPoolExecutor(
+            max_workers=min(workers, len(valid_keys)),
+        ) as pool:
             futures = {
                 pool.submit(
-                    _process_one, key, employers, search_text,
-                    location_filter, accept_locs, reject_locs, search_cfg,
+                    _process_one, key, employers,
+                    search_text,
+                    location_filter, accept_locs, reject_locs,
+                    search_cfg,
                 ): key
                 for key in valid_keys
             }
@@ -600,8 +707,14 @@ def scrape_employers(
 
                 if completed % 10 == 0 or completed == len(valid_keys):
                     elapsed = time.time() - t0
-                    log.info("[%s] Progress: %d/%d employers (%d new, %d dupes, %d errors) [%.0fs]",
-                             search_text, completed, len(valid_keys), total_new, total_existing, errors, elapsed)
+                    log.info(
+                        '[%s] Progress: %d/%d employers (%d new, %d dupes, %d errors) '
+                        '[%.0fs]',
+                        search_text, completed,
+                        len(valid_keys),
+                        total_new, total_existing, errors,
+                        elapsed,
+                    )
 
     else:
         # Sequential mode (default)
@@ -623,12 +736,20 @@ def scrape_employers(
 
             if completed % 10 == 0 or completed == len(valid_keys):
                 elapsed = time.time() - t0
-                log.info("[%s] Progress: %d/%d employers (%d new, %d dupes, %d errors) [%.0fs]",
-                         search_text, completed, len(valid_keys), total_new, total_existing, errors, elapsed)
+                log.info(
+                    "[%s] Progress: %d/%d employers (%d new, %d dupes, %d errors) [%.0fs]",
+                    search_text, completed,
+                    len(valid_keys),
+                    total_new, total_existing, errors,
+                    elapsed,
+                )
 
     elapsed = time.time() - t0
-    log.info("[%s] Done: %d found, %d new, %d dupes in %.0fs",
-             search_text, total_found, total_new, total_existing, elapsed)
+    log.info(
+        "[%s] Done: %d found, %d new, %d dupes in %.0fs",
+        search_text, total_found, total_new,
+        total_existing, elapsed,
+    )
 
     return {
         "found": total_found,
@@ -664,7 +785,9 @@ def run_workday_discovery(
         employers = load_employers()
 
     if not employers:
-        log.warning("No employers configured. Create config/employers.yaml.")
+        log.warning(
+            "No employers configured. Create config/employers.yaml.",
+        )
 
         return {"found": 0, "new": 0, "existing": 0, "queries": 0}
 
@@ -674,7 +797,11 @@ def run_workday_discovery(
 
     # Default to tier 1-2 queries for workday scraping
     max_tier = search_cfg.get("workday_max_tier", 2)
-    queries = [q["query"] for q in queries_cfg if q.get("tier", 99) <= max_tier]
+    queries = [
+        q["query"]
+        for q in queries_cfg
+        if q.get("tier", 99) <= max_tier
+    ]
 
     if not queries:
         # Fallback: use all queries
@@ -707,10 +834,14 @@ def run_workday_discovery(
     grand_attempted = 0
 
     deferred_queries = 0
+
     for i, query in enumerate(queries, 1):
         if budget_for("workday").deferred:
             deferred_queries = len(queries) - i + 1
-            log.warning("Workday: deferring %d remaining query rounds", deferred_queries)
+            log.warning(
+                "Workday: deferring %d remaining query rounds",
+                deferred_queries,
+            )
             break
         log.info("Query %d/%d: \"%s\"", i, len(queries), query)
         result = scrape_employers(
@@ -729,8 +860,13 @@ def run_workday_discovery(
         grand_failed += result["failed"]
         grand_attempted += result["attempted"]
 
-    log.info("Workday crawl done: %d found, %d new, %d existing across %d queries x %d employers",
-             grand_found, grand_new, grand_existing, len(queries), len(employers))
+    log.info(
+        'Workday crawl done: %d found, %d new, %d existing across %d queries x %d '
+        'employers',
+        grand_found, grand_new, grand_existing,
+        len(queries),
+        len(employers),
+    )
 
     return {
         "found": grand_found,
@@ -741,6 +877,9 @@ def run_workday_discovery(
         "failed": grand_failed,
         "attempted": grand_attempted,
         "deferred_queries": deferred_queries,
-        "status": "partial" if deferred_queries and grand_failed < grand_attempted else
+        "status": "partial" if (
+            deferred_queries
+            and grand_failed < grand_attempted
+        ) else
                   "failed" if deferred_queries else "ok",
     }

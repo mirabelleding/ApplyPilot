@@ -9,21 +9,28 @@ search configuration YAML (searches.yaml) rather than being hardcoded.
 
 import logging
 import re
-import threading
-
-from applypilot_lab.runtime.infrastructure.rate_limit import budget_for, http_failure, RateLimited
-from applypilot_lab.vacancies.discovery.jobspy_errors import capture_provider_errors
 import sqlite3
+import threading
 from datetime import datetime, timezone
 
 from jobspy import scrape_jobs
 
-from applypilot_lab.vacancies.exclusions import EmployerExclusions, employer_name, remember_employer
 from applypilot_lab.runtime import config
-from applypilot_lab.vacancies.storage.connection import get_connection
-from applypilot_lab.vacancies.storage.schema import init_db
-from applypilot_lab.vacancies.storage.repository import store_jobs
+from applypilot_lab.runtime.infrastructure.rate_limit import (
+    RateLimited,
+    budget_for,
+    http_failure,
+)
+from applypilot_lab.vacancies.discovery.jobspy_errors import capture_provider_errors
 from applypilot_lab.vacancies.discovery.locations import remote_allowed
+from applypilot_lab.vacancies.exclusions import (
+    EmployerExclusions,
+    employer_name,
+    remember_employer,
+)
+from applypilot_lab.vacancies.storage.connection import get_connection
+from applypilot_lab.vacancies.storage.repository import store_jobs
+from applypilot_lab.vacancies.storage.schema import init_db
 
 log = logging.getLogger(__name__)
 _jobspy_lock = threading.Lock()
@@ -32,7 +39,6 @@ _jobspy_lock = threading.Lock()
 # -- Proxy parsing -----------------------------------------------------------
 
 from applypilot_lab.runtime.infrastructure.network import parse_proxy
-
 
 # -- Retry wrapper -----------------------------------------------------------
 
@@ -45,16 +51,23 @@ def _scrape_provider(kwargs):
         with capture_provider_errors() as observed:
             try:
                 df = scrape_jobs(**kwargs)
+
             except Exception as exc:
                 status, _ = http_failure(exc)
                 # A real HTTP exception exposes its header to the shared retry policy.
                 # An opaque exception/log does not; stop instead of guessing a delay.
-                if (observed.limited or re.search(r"\b429\b|too many requests|rate.limit", str(exc), re.I)) and status != 429:
+                if (observed.limited or re.search(
+                    r"\b429\b|too many requests|rate.limit",
+                    str(exc),
+                    re.I,
+                )) and status != 429:
                     budget.defer()
                     raise RateLimited(f"JobSpy {site}: HTTP 429") from exc
                 raise
+
         if observed.limited:
             budget.defer()
+
         return df, observed.failed
 
     # JobSpy uses internal worker threads and global logging configuration.
@@ -69,25 +82,41 @@ def _scrape_sites(kwargs):
     frames = []
     failures = 0
     complete = 0
+
     for site in kwargs["site_name"]:
         options = dict(kwargs, site_name=[site])
+
         if site != "linkedin":
             options.pop("linkedin_fetch_description", None)
+
         try:
             df, failed = _scrape_provider(options)
             failures += int(failed)
             complete += int(not failed or len(df) > 0)
             frames.append(df)
+
         except Exception as exc:
             failures += 1
             log.warning("JobSpy %s: %s", site, exc)
-    return (pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(),
-            failures, complete)
+
+    return (
+        (
+            pd.concat(frames, ignore_index=True)
+            if frames
+            else pd.DataFrame()
+        ),
+        failures, complete,
+    )
 
 
 # -- Location filtering ------------------------------------------------------
 
-def _load_location_config(search_cfg: dict) -> tuple[list[str], list[str]]:
+def _load_location_config(
+    search_cfg: dict,
+) -> tuple[
+    list[str],
+    list[str],
+]:
     """Extract accept/reject location lists from search config.
 
     Falls back to sensible defaults if not defined in the YAML.
@@ -142,14 +171,20 @@ def _jobspy_location(row) -> str | None:
         else str(location)
     )
 
-    if str(row.get("is_remote", False)).casefold() in ("true", "1", "1.0"):
+    if str(row.get("is_remote", False)).casefold() in (
+        "true", "1", "1.0",
+    ):
         return f"{location} (Remote)" if location else "Remote"
 
     return location
 
 
-def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
-                         search_cfg: dict | None = None) -> tuple[int, int]:
+def store_jobspy_results(
+    conn: sqlite3.Connection,
+    df,
+    source_label: str,
+    search_cfg: dict | None = None,
+) -> tuple[int, int]:
     """Store JobSpy DataFrame results into the DB. Returns (new, existing)."""
     now = datetime.now(timezone.utc).isoformat()
     new = 0
@@ -176,7 +211,10 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
 
         company = employer_name(row.get("company"))
         remember_employer(conn, url, company)
-        if exclusions.matches(company) or config.title_excluded(title, exclude_titles):
+
+        if exclusions.matches(company) or config.title_excluded(
+            title, exclude_titles,
+        ):
             continue
         location_str = _jobspy_location(row)
 
@@ -238,10 +276,16 @@ def store_jobspy_results(conn: sqlite3.Connection, df, source_label: str,
                 "INSERT INTO jobs (url, title, salary, description, location, site, strategy, discovered_at, "
                 "full_description, application_url, detail_scraped_at, employer) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (url, title, salary, description, location_str, site_label, strategy, now,
-                 full_description, apply_url, detail_scraped_at, company),
+                (
+                    url, title, salary,
+                    description, location_str, site_label,
+                    strategy, now,
+                    full_description, apply_url, detail_scraped_at,
+                    company,
+                ),
             )
             new += 1
+
         except sqlite3.IntegrityError:
             existing += 1
 
@@ -272,7 +316,10 @@ def _run_one_search(
         label += f" [tier {s['tier']}]"
 
     # Split sites: Glassdoor needs simplified location, others use original
-    gd_location = glassdoor_map.get(s["location"], s["location"].split(",")[0])
+    gd_location = glassdoor_map.get(
+        s["location"],
+        s["location"].split(",")[0],
+    )
     has_glassdoor = "glassdoor" in sites
     other_sites = [si for si in sites if si != "glassdoor"]
 
@@ -301,11 +348,13 @@ def _run_one_search(
 
         if "linkedin" in other_sites:
             kwargs["linkedin_fetch_description"] = True
+
         try:
             df, failures, complete = _scrape_sites(kwargs)
             failed_groups += failures
             complete_groups += complete
             all_dfs.append(df)
+
         except Exception as e:
             failed_groups += 1
             log.error("[%s] (non-gd): %s", label, e)
@@ -327,11 +376,13 @@ def _run_one_search(
 
         if proxy_config:
             gd_kwargs["proxies"] = [proxy_config["jobspy"]]
+
         try:
             gd_df, failures, complete = _scrape_sites(gd_kwargs)
             failed_groups += failures
             complete_groups += complete
             all_dfs.append(gd_df)
+
         except Exception as e:
             failed_groups += 1
             log.error("[%s] (glassdoor): %s", label, e)
@@ -451,8 +502,15 @@ def search_jobs(
 
     try:
         df, failures, complete = _scrape_sites(kwargs)
+
         if not complete:
-            return {"error": "all JobSpy sites failed or deferred", "total": 0, "new": 0, "existing": 0}
+            return {
+                "error": "all JobSpy sites failed or deferred",
+                "total": 0,
+                "new": 0,
+                "existing": 0,
+            }
+
     except Exception as e:
         log.error("JobSpy search failed: %s", e)
 
@@ -462,7 +520,12 @@ def search_jobs(
     log.info("JobSpy returned %d results", total)
 
     if total == 0:
-        return {"total": 0, "new": 0, "existing": 0, "errors": failures}
+        return {
+            "total": 0,
+            "new": 0,
+            "existing": 0,
+            "errors": failures,
+        }
 
     if "site" in df.columns:
         site_counts = df["site"].value_counts()
@@ -475,10 +538,20 @@ def search_jobs(
     log.info("Stored: %d new, %d already in DB", new, existing)
 
     db_total = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
-    pending = conn.execute("SELECT COUNT(*) FROM jobs WHERE detail_scraped_at IS NULL").fetchone()[0]
-    log.info("DB total: %d jobs, %d pending detail scrape", db_total, pending)
+    pending = conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE detail_scraped_at IS NULL",
+    ).fetchone()[0]
+    log.info(
+        "DB total: %d jobs, %d pending detail scrape",
+        db_total, pending,
+    )
 
-    return {"total": total, "new": new, "existing": existing, "errors": failures}
+    return {
+        "total": total,
+        "new": new,
+        "existing": existing,
+        "errors": failures,
+    }
 
 
 # -- Full crawl (all queries x all locations) --------------------------------
@@ -543,9 +616,11 @@ def _full_crawl(
 
     for s in searches:
         result = _run_one_search(
-            s, sites, results_per_site, hours_old,
+            s, sites, results_per_site,
+            hours_old,
             proxy_config, defaults,
-            accept_locs, reject_locs, glassdoor_map, search_cfg=search_cfg,
+            accept_locs, reject_locs, glassdoor_map,
+            search_cfg=search_cfg,
         )
         completed += 1
         total_new += result["new"]
@@ -554,15 +629,22 @@ def _full_crawl(
         total_failed += result.get("failed", 0)
 
         if completed % 5 == 0 or completed == len(searches):
-            log.info("Progress: %d/%d queries done (%d new, %d dupes, %d errors)",
-                     completed, len(searches), total_new, total_existing, total_errors)
+            log.info(
+                "Progress: %d/%d queries done (%d new, %d dupes, %d errors)",
+                completed,
+                len(searches),
+                total_new, total_existing, total_errors,
+            )
 
     # Final stats
     conn = get_connection()
     db_total = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
 
-    log.info("Full crawl complete: %d new | %d dupes | %d errors | %d total in DB",
-             total_new, total_existing, total_errors, db_total)
+    log.info(
+        "Full crawl complete: %d new | %d dupes | %d errors | %d total in DB",
+        total_new, total_existing, total_errors,
+        db_total,
+    )
 
     return {
         "new": total_new,
@@ -595,7 +677,9 @@ def run_discovery(cfg: dict | None = None) -> dict:
         cfg = config.load_search_config()
 
     if not cfg:
-        log.warning("No search configuration found. Run `applypilot init` to create one.")
+        log.warning(
+            "No search configuration found. Run `applypilot init` to create one.",
+        )
 
         return {
             "new": 0,
@@ -616,8 +700,13 @@ def run_discovery(cfg: dict | None = None) -> dict:
             "errors": 0,
             "attempted": 0,
         }
-    results_per_site = min(cfg.get("defaults", {}).get("results_per_site", 100),
-                           cfg.get("discovery", {}).get("jobspy_max_results_per_site", 50))
+    results_per_site = min(
+        cfg.get("defaults", {}).get("results_per_site", 100),
+        cfg.get("discovery", {}).get(
+            "jobspy_max_results_per_site",
+            50,
+        ),
+    )
     hours_old = cfg.get("defaults", {}).get("hours_old", 72)
     tiers = cfg.get("tiers")
     locations = cfg.get("location_labels")

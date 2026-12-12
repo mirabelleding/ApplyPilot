@@ -46,12 +46,16 @@ def extract_text_from_latex(tex: str) -> str:
             )
 
             return _normalize_text(proc.stdout)
+
         except subprocess.CalledProcessError:
             log.debug("pandoc LaTeX extraction failed", exc_info=True)
 
     text = tex
     text = re.sub(r"(?m)^%.*$", "", text)
-    text = re.sub(r"\\documentclass(?:\[[^\]]*\])?\{[^}]*\}", "", text)
+    text = re.sub(
+        r"\\documentclass(?:\[[^\]]*\])?\{[^}]*\}",
+        "", text,
+    )
     text = re.sub(r"\\usepackage(?:\[[^\]]*\])?\{[^}]*\}", "", text)
     text = re.sub(
         r"\\begin\{(?:document|center|flushleft|flushright)\}",
@@ -73,7 +77,10 @@ def extract_text_from_latex(tex: str) -> str:
     text = re.sub(r"\\begin\{(?:itemize|enumerate)\}", "\n", text)
     text = re.sub(r"\\end\{(?:itemize|enumerate)\}", "\n", text)
     text = re.sub(r"\\\\", "\n", text)
-    text = re.sub(r"\\[a-zA-Z@]+(?:\[[^\]]*\])?(?:\{[^}]*\})*", "", text)
+    text = re.sub(
+        r"\\[a-zA-Z@]+(?:\[[^\]]*\])?(?:\{[^}]*\})*",
+        "", text,
+    )
     text = re.sub(r"\$[^$]*\$", "", text)
     text = re.sub(r"[{}]", "", text)
 
@@ -91,7 +98,9 @@ def load_resume_text() -> str:
         return RESUME_PATH.read_text(encoding="utf-8")
 
     if RESUME_TEX_PATH.exists():
-        return extract_text_from_latex(RESUME_TEX_PATH.read_text(encoding="utf-8"))
+        return extract_text_from_latex(
+            RESUME_TEX_PATH.read_text(encoding="utf-8"),
+        )
 
     raise FileNotFoundError(
         f"Resume not found. Expected {RESUME_PATH} or {RESUME_TEX_PATH}."
@@ -123,7 +132,9 @@ def compile_latex_to_pdf(
     pdflatex = shutil.which("pdflatex")
 
     if not any((latexmk, xelatex, pdflatex)):
-        raise FileNotFoundError("No LaTeX engine found (latexmk, xelatex, or pdflatex)")
+        raise FileNotFoundError(
+            "No LaTeX engine found (latexmk, xelatex, or pdflatex)",
+        )
 
     with tempfile.TemporaryDirectory(prefix="applypilot-latex-") as tmp:
         tmpdir = Path(tmp)
@@ -145,10 +156,17 @@ def compile_latex_to_pdf(
             else:
                 cmd.append("-pdf")
             cmd.append(tex_path.name)
-            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+            proc = subprocess.run(
+                cmd,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+            )
 
             if proc.returncode != 0:
-                raise RuntimeError((proc.stdout + "\n" + proc.stderr).strip())
+                raise RuntimeError(
+                    (proc.stdout + "\n" + proc.stderr).strip(),
+                )
 
         else:
             engine = xelatex or pdflatex
@@ -161,20 +179,36 @@ def compile_latex_to_pdf(
                 f"-output-directory={tmpdir}",
                 tex_path.name,
             ]
-            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+            proc = subprocess.run(
+                cmd,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+            )
 
             if proc.returncode != 0:
-                raise RuntimeError((proc.stdout + "\n" + proc.stderr).strip())
+                raise RuntimeError(
+                    (proc.stdout + "\n" + proc.stderr).strip(),
+                )
             # A second pass helps resolve references when latexmk is unavailable.
-            proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+            proc = subprocess.run(
+                cmd,
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+            )
 
             if proc.returncode != 0:
-                raise RuntimeError((proc.stdout + "\n" + proc.stderr).strip())
+                raise RuntimeError(
+                    (proc.stdout + "\n" + proc.stderr).strip(),
+                )
 
         produced = tmpdir / tex_path.with_suffix(".pdf").name
 
         if not produced.exists():
-            raise RuntimeError(f"LaTeX compile finished without producing {produced.name}")
+            raise RuntimeError(
+                f"LaTeX compile finished without producing {produced.name}",
+            )
 
         shutil.copy2(produced, output_path)
 
@@ -213,10 +247,13 @@ def ingest_resume_source(src: Path) -> dict[str, Path]:
         try:
             compile_latex_to_pdf(RESUME_TEX_PATH, RESUME_PDF_PATH)
             artifacts["resume_pdf"] = RESUME_PDF_PATH
+
         except Exception as exc:
             log.warning("LaTeX resume compile failed: %s", exc)
 
     else:
-        raise ValueError("Unsupported resume format. Use .txt, .pdf, or .tex.")
+        raise ValueError(
+            "Unsupported resume format. Use .txt, .pdf, or .tex.",
+        )
 
     return artifacts

@@ -6,7 +6,6 @@ from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
-
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.infrastructure import telemetry
 
@@ -31,7 +30,10 @@ def run(monkeypatch, tmp_path):
             model="gpt-6-luna",
         ),
     )
-    monkeypatch.setattr(telemetry, "git_version", lambda: "abc123-dirty")
+    monkeypatch.setattr(
+        telemetry, "git_version",
+        lambda: "abc123-dirty",
+    )
     assert telemetry.start_run(
         RUN_ID,
         agent="codex",
@@ -88,24 +90,41 @@ def test_run_and_attempt_lifecycle(run):
 def test_run_usage_localtime_and_existing_view_migration(run):
     started = "2026-12-11T03:32:33.883868+00:00"
     with closing(sqlite3.connect(run)) as conn, conn:
-        conn.execute("UPDATE runs SET started_at = ?, finished_at = NULL", (started,))
+        conn.execute(
+            "UPDATE runs SET started_at = ?, finished_at = NULL",
+            (started,),
+        )
         conn.execute("DROP VIEW run_usage")
         conn.execute("CREATE VIEW run_usage AS SELECT * FROM runs")
 
     telemetry.initialize()
     telemetry.initialize()  # The migration is idempotent.
     raw = rows(run, "SELECT started_at FROM runs")[0]["started_at"]
-    summary = rows(run, "SELECT started_at, finished_at, attempts FROM run_usage")[0]
-    expected = rows(run, "SELECT datetime(?, 'localtime') AS value", (started,))[0]["value"]
+    summary = rows(
+        run,
+        "SELECT started_at, finished_at, attempts FROM run_usage",
+    )[0]
+    expected = rows(
+        run,
+        "SELECT datetime(?, 'localtime') AS value",
+        (started,),
+    )[0]["value"]
     assert raw == started
-    assert summary == {"started_at": expected, "finished_at": None, "attempts": 0}
+    assert summary == {
+        "started_at": expected,
+        "finished_at": None,
+        "attempts": 0,
+    }
     assert len(summary["started_at"]) == 19
 
 
 @pytest.mark.parametrize("normal_exit", [True, False])
 def test_missing_usage_is_not_zero(run, normal_exit):
     attempt_id = telemetry.start_attempt(RUN_ID, 0, JOB)
-    telemetry.finish_execution(attempt_id, 120, normal_exit=normal_exit)
+    telemetry.finish_execution(
+        attempt_id, 120,
+        normal_exit=normal_exit,
+    )
     telemetry.finish_attempt(
         attempt_id, "needs_review", "tool_call_limit", 1000,
     )
@@ -121,14 +140,21 @@ def test_partial_usage_survives_interruption(run):
     attempt_id = telemetry.start_attempt(RUN_ID, 0, JOB)
     telemetry.record_usage_report(
         attempt_id, "codex",
-        {"input_tokens": 100, "cached_input_tokens": 90, "output_tokens": 5},
+        {
+            "input_tokens": 100,
+            "cached_input_tokens": 90,
+            "output_tokens": 5,
+        },
     )
     before = rows(run, "SELECT * FROM application_attempts")[0]
     assert before["finished_at"] is None
     assert before["status"] == "in_progress"
     assert before["input_tokens"] == 100
     telemetry.finish_execution(attempt_id, 5, normal_exit=False)
-    telemetry.finish_attempt(attempt_id, "usage_exhausted", None, 1000)
+    telemetry.finish_attempt(
+        attempt_id, "usage_exhausted", None,
+        1000,
+    )
     after = rows(run, "SELECT * FROM application_attempts")[0]
     assert after["input_tokens"] == 100
     assert after["usage_complete"] == 0
@@ -138,11 +164,16 @@ def test_partial_usage_survives_interruption(run):
 def test_incomplete_report_does_not_claim_complete_usage(run):
     attempt_id = telemetry.start_attempt(RUN_ID, 0, JOB)
     telemetry.record_usage_report(
-        attempt_id, "codex", {"input_tokens": 100, "output_tokens": 10},
+        attempt_id, "codex",
+        {"input_tokens": 100, "output_tokens": 10},
     )
     telemetry.record_usage_report(
         attempt_id, "codex",
-        {"input_tokens": 200, "cached_input_tokens": 150, "output_tokens": 20},
+        {
+            "input_tokens": 200,
+            "cached_input_tokens": 150,
+            "output_tokens": 20,
+        },
         terminal=True,
     )
     telemetry.finish_execution(attempt_id, 1, normal_exit=True)
@@ -183,7 +214,11 @@ def test_concurrent_workers_and_repeated_job(run):
         attempt_id = telemetry.start_attempt(RUN_ID, worker_id, JOB)
         telemetry.record_usage_report(
             attempt_id, "codex",
-            {"input_tokens": 10, "cached_input_tokens": 8, "output_tokens": 1},
+            {
+                "input_tokens": 10,
+                "cached_input_tokens": 8,
+                "output_tokens": 1,
+            },
             terminal=True,
         )
         telemetry.finish_execution(attempt_id, 2, normal_exit=True)
@@ -205,7 +240,8 @@ def test_concurrent_workers_and_repeated_job(run):
 
 
 def test_invalid_reports_and_unavailable_db_do_not_break_jobs(
-    run, monkeypatch,
+    run,
+    monkeypatch,
 ):
     attempt_id = telemetry.start_attempt(RUN_ID, 0, JOB)
     telemetry.record_usage_report(

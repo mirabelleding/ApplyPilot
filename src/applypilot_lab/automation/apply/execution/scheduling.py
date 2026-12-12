@@ -1,12 +1,13 @@
 """Scheduling."""
 
 import os
+import sqlite3
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
+
 from applypilot_lab.runtime import config
 from applypilot_lab.vacancies.storage.connection import get_connection
 
-import sqlite3
-from urllib.parse import urlsplit
 
 def _load_blocked():
     from applypilot_lab.runtime.config import load_blocked_sites
@@ -38,9 +39,12 @@ def acquire_job(
         from applypilot_lab.vacancies.identity import register_application_guard
         prepare_work_queue(conn)
         register_application_guard(conn)
-        from applypilot_lab.automation.integrations.recruitment_mail import register_employer_guard
+        from applypilot_lab.automation.integrations.recruitment_mail import (
+            register_employer_guard,
+        )
         register_employer_guard(
-            conn, enabled=(
+            conn,
+            enabled=(
                 os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower()
                 == "true"
             ),
@@ -214,7 +218,11 @@ def release_lock(url: str) -> None:
     conn.commit()
 
 
-def release_quota_job(job: dict, *, submission_uncertain: bool = False) -> None:
+def release_quota_job(
+    job: dict,
+    *,
+    submission_uncertain: bool = False,
+) -> None:
     """Release a claim without recording quota exhaustion as a job failure."""
     conn = get_connection()
 
@@ -248,11 +256,16 @@ _ATS_DOMAINS = {
 }
 
 
-def ats_provider(url: str | None, application_url: str | None = None) -> str:
+def ats_provider(
+    url: str | None,
+    application_url: str | None = None,
+) -> str:
     """Group by actual application destination, not discovery source."""
+
     try:
         parsed = urlsplit(application_url or url or "")
         host = (parsed.hostname or "").casefold().rstrip(".")
+
     except ValueError:
         return "unknown"
 
@@ -282,7 +295,10 @@ def register_ats_guard(conn: sqlite3.Connection) -> None:
         )
     }
 
-    def available(url: str | None, application_url: str | None) -> bool:
+    def available(
+        url: str | None,
+        application_url: str | None,
+    ) -> bool:
         return ats_provider(url, application_url) not in active
 
     conn.create_function(

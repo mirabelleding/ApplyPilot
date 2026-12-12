@@ -1,10 +1,23 @@
 """Cleaning."""
 
 import re
+
 from bs4 import BeautifulSoup
 
-_ALLOWED_ATTRS = {"id", "href", "data-testid", "data-id", "data-type", "data-slug",
-                  "role", "aria-label", "aria-labelledby", "type", "name", "for"}
+_ALLOWED_ATTRS = {
+    "id",
+    "href",
+    "data-testid",
+    "data-id",
+    "data-type",
+    "data-slug",
+    "role",
+    "aria-label",
+    "aria-labelledby",
+    "type",
+    "name",
+    "for",
+}
 
 
 _ALLOWED_PREFIXES = ("data-", "aria-")
@@ -48,8 +61,16 @@ def clean_card_html(html: str) -> str:
                 new_attrs[attr] = val
 
             elif attr == "class":
-                classes = val if isinstance(val, list) else val.split()
-                kept = [c for c in classes if not _UTILITY_CLASS_RE.match(c)]
+                classes = (
+                    val
+                    if isinstance(val, list)
+                    else val.split()
+                )
+                kept = [
+                    c
+                    for c in classes
+                    if not _UTILITY_CLASS_RE.match(c)
+                ]
 
                 if kept:
                     new_attrs["class"] = kept
@@ -67,8 +88,12 @@ def clean_page_html(html: str, max_chars: int = 150_000) -> str:
     if main and len(str(main)) > 1000:
         soup = BeautifulSoup(str(main), "html.parser")
 
-    for tag in soup.find_all(["script", "style", "svg", "noscript", "iframe",
-                              "link", "meta", "head", "footer", "nav"]):
+    for tag in soup.find_all([
+        "script", "style", "svg",
+        "noscript", "iframe",
+        "link", "meta", "head",
+        "footer", "nav",
+    ]):
         tag.decompose()
 
     for tag in soup.find_all(True):
@@ -82,8 +107,16 @@ def clean_page_html(html: str, max_chars: int = 150_000) -> str:
                 new_attrs[attr] = val
 
             elif attr == "class":
-                classes = val if isinstance(val, list) else val.split()
-                kept = [c for c in classes if not _UTILITY_CLASS_RE.match(c)]
+                classes = (
+                    val
+                    if isinstance(val, list)
+                    else val.split()
+                )
+                kept = [
+                    c
+                    for c in classes
+                    if not _UTILITY_CLASS_RE.match(c)
+                ]
 
                 if kept:
                     new_attrs["class"] = kept

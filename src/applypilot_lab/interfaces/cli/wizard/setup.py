@@ -1,12 +1,16 @@
 """Setup."""
 from __future__ import annotations
 
-from rich.panel import Panel
-from applypilot_lab.runtime.config import APP_DIR, ensure_dirs
-from applypilot_lab.interfaces.cli.wizard.applicant import _setup_profile, _setup_resume
-from applypilot_lab.interfaces.cli.wizard.environment import _setup_ai_features, _setup_auto_apply
-from applypilot_lab.interfaces.cli.wizard.searches import _setup_searches
 from rich.console import Console
+from rich.panel import Panel
+
+from applypilot_lab.interfaces.cli.wizard.applicant import _setup_profile, _setup_resume
+from applypilot_lab.interfaces.cli.wizard.environment import (
+    _setup_ai_features,
+    _setup_auto_apply,
+)
+from applypilot_lab.interfaces.cli.wizard.searches import _setup_searches
+from applypilot_lab.runtime.config import APP_DIR, ensure_dirs
 
 console = Console()
 
@@ -56,16 +60,25 @@ def run_wizard() -> None:
 
     for t in range(1, 4):
         label = TIER_LABELS[t]
-        cmds = ", ".join(f"[bold]{c}[/bold]" for c in TIER_COMMANDS[t])
+        cmds = ", ".join(
+            f"[bold]{c}[/bold]"
+            for c in TIER_COMMANDS[t]
+        )
 
         if t <= tier:
-            tier_lines.append(f"  [green]✓ Tier {t} — {label}[/green]  ({cmds})")
+            tier_lines.append(
+                f"  [green]✓ Tier {t} — {label}[/green]  ({cmds})",
+            )
 
         elif t == tier + 1:
-            tier_lines.append(f"  [yellow]→ Tier {t} — {label}[/yellow]  ({cmds})")
+            tier_lines.append(
+                f"  [yellow]→ Tier {t} — {label}[/yellow]  ({cmds})",
+            )
 
         else:
-            tier_lines.append(f"  [dim]✗ Tier {t} — {label}  ({cmds})[/dim]")
+            tier_lines.append(
+                f"  [dim]✗ Tier {t} — {label}  ({cmds})[/dim]",
+            )
 
     unlock_hint = ""
 

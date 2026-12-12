@@ -46,4 +46,10 @@ class QuotaEvent:
     write_notice: bool = True
 
 
-AgentEvent = MessageEvent | ToolEvent | UsageEvent | LogEvent | SubmissionRiskEvent | QuotaEvent
+AgentEvent = (
+    (
+        MessageEvent | ToolEvent | UsageEvent | LogEvent
+        | SubmissionRiskEvent
+    )
+    | QuotaEvent
+)

@@ -16,12 +16,28 @@ from applypilot_lab.runtime.infrastructure.processes import _kill_process_tree
 class RunControl:
     """Share execution state between workers belonging to a single run."""
 
-    poll_interval: int = field(default_factory=lambda: config.DEFAULTS["poll_interval"])
-    stop_event: threading.Event = field(default_factory=threading.Event, init=False)
-    quota_exhausted: threading.Event = field(default_factory=threading.Event, init=False)
-    _processes: dict[int, Popen] = field(default_factory=dict, init=False, repr=False)
+    poll_interval: int = field(
+        default_factory=lambda: config.DEFAULTS["poll_interval"],
+    )
+    stop_event: threading.Event = field(
+        default_factory=threading.Event,
+        init=False,
+    )
+    quota_exhausted: threading.Event = field(
+        default_factory=threading.Event,
+        init=False,
+    )
+    _processes: dict[int, Popen] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
     # The main thread may receive a signal while it is inside a control method.
-    _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
+    _lock: threading.RLock = field(
+        default_factory=threading.RLock,
+        init=False,
+        repr=False,
+    )
 
     def register(self, worker_id: int, process: Popen) -> bool:
         """Register a spawned process unless the run is already stopping.
@@ -33,6 +49,7 @@ class RunControl:
                 return False
 
             self._processes[worker_id] = process
+
             return True
 
     def unregister(self, worker_id: int) -> None:
@@ -74,13 +91,16 @@ class RunControl:
             )
 
         self._terminate(peers)
+
         return True
 
     @contextmanager
     def signal_handlers(self, interrupt: Callable) -> Iterator[None]:
         """Install handlers only during main-thread execution and restore them."""
+
         if threading.current_thread() is not threading.main_thread():
             yield
+
             return
 
         def terminate(signum, frame):
@@ -88,6 +108,7 @@ class RunControl:
             raise SystemExit(128 + signum)
 
         previous = {}
+
         try:
             for signum, handler in (
                 (signal.SIGINT, interrupt),
@@ -96,6 +117,7 @@ class RunControl:
                 previous[signum] = signal.getsignal(signum)
                 signal.signal(signum, handler)
             yield
+
         finally:
             for signum, handler in previous.items():
                 signal.signal(signum, handler)

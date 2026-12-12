@@ -1,12 +1,12 @@
 from applypilot_lab.vacancies.storage import repository
+
 """Regression tests for dynamic application status reporting."""
 import sqlite3
 
 import pytest
-
 from applypilot_lab.runtime import config
-
-from applypilot_lab.vacancies import canonical, storage as database
+from applypilot_lab.vacancies import canonical
+from applypilot_lab.vacancies import storage as database
 
 
 @pytest.fixture
@@ -18,7 +18,11 @@ def status_db(monkeypatch):
     )
     # Isolate reporting from canonical identity construction. The view mirrors
     # the production queue: one representative per active canonical vacancy.
-    monkeypatch.setattr(canonical, "refresh_canonical_jobs", lambda conn: None)
+    monkeypatch.setattr(
+        canonical,
+        "refresh_canonical_jobs",
+        lambda conn: None,
+    )
     monkeypatch.setattr(repository, "TAILOR_RESUME", False)
     conn = sqlite3.connect(":memory:")
     conn.executescript("""
@@ -62,7 +66,12 @@ def status_db(monkeypatch):
     """, rows)
     conn.executemany(
         "INSERT INTO canonical_vacancies VALUES (?, ?, ?, ?)",
-        [(row[0], row[0], int(row[0] != "inactive"), 2 if row[0] == "ready9" else 1)
+        [(
+            row[0],
+            row[0],
+            int(row[0] != "inactive"),
+            2 if row[0] == "ready9" else 1,
+        )
          for row in rows if row[0] != "alias"],
     )
     conn.executemany(
@@ -110,7 +119,10 @@ def test_default_threshold(status_db):
 def test_tailoring_requirement(status_db, monkeypatch):
     monkeypatch.setattr(repository, "TAILOR_RESUME", True)
     assert database.get_stats(status_db)["ready_to_apply"] == 1
-    assert database.get_stats(status_db, min_score=10)["ready_to_apply"] == 0
+    assert (
+        database.get_stats(status_db, min_score=10)["ready_to_apply"]
+        == 0
+    )
 
 
 def test_pending_tailoring_threshold(status_db):
@@ -118,12 +130,17 @@ def test_pending_tailoring_threshold(status_db):
         status_db,
         min_score=8,
     )["untailored_eligible"] == (
-        database.get_stats(status_db, min_score=7)["untailored_eligible"] - 1
+        (
+            database.get_stats(status_db, min_score=7)["untailored_eligible"]
+            - 1
+        )
     )
 
 
 def test_reset_reflected_immediately(status_db):
-    status_db.execute("UPDATE jobs SET apply_status = NULL WHERE apply_status = 'human_required'")
+    status_db.execute(
+        "UPDATE jobs SET apply_status = NULL WHERE apply_status = 'human_required'",
+    )
     stats = database.get_stats(status_db)
     assert "human_required" not in stats["application_counts"]
     assert stats["human_required"] == 0

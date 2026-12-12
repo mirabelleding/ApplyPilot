@@ -4,9 +4,8 @@ import shutil
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from playwright.sync_api import Error, TimeoutError, sync_playwright
-
 from applypilot_lab.automation.integrations import simplify
+from playwright.sync_api import Error, TimeoutError, sync_playwright
 
 
 @pytest.fixture(scope="module")
@@ -16,8 +15,10 @@ def browser():
             shutil.which("chromium")
             or shutil.which("chromium-browser")
         )
+
         try:
             browser = playwright.chromium.launch(executable_path=executable)
+
         except Error:
             pytest.skip("No local Chromium installation")
 
@@ -43,7 +44,12 @@ SIDEBAR = """
 
 
 def test_activates_owned_control_never_advances(page):
-    page.set_content("<script>window.activations=0; window.advances=0;</script>" + SIDEBAR)
+    page.set_content(
+        (
+            "<script>window.activations=0; window.advances=0;</script>"
+            + SIDEBAR
+        ),
+    )
     result = simplify.autofill_page(
         page,
         initialization_timeout=0,
@@ -65,8 +71,10 @@ def test_accessible_names_are_case_insensitive(page):
         'id="advance"',
         'id="advance" aria-label="continue application"',
     )
-    sidebar = sidebar.replace('<h2>Simplify</h2>',
-                              '<h2>Simplify</h2><button onclick="window.tabClicks++">Autofill</button>')
+    sidebar = sidebar.replace(
+        '<h2>Simplify</h2>',
+        '<h2>Simplify</h2><button onclick="window.tabClicks++">Autofill</button>',
+    )
     page.set_content('''<script>window.activations=0; window.advances=0;
         window.tabClicks=0; window.native=0;</script>
         <main><button onclick="window.native++">Autofill my application</button>
@@ -90,7 +98,10 @@ def test_ready_page_does_not_reactivate(page):
     ))
     result = simplify.autofill_page(page, initialization_timeout=0)
     assert result.ready and not result.activated
-    assert not result.activation_attempted and not result.click_completed
+    assert (
+        not result.activation_attempted
+        and not result.click_completed
+    )
     assert page.evaluate("window.activations") == 0
 
 
@@ -145,7 +156,9 @@ def test_ambiguous_controls_are_not_clicked(page):
 
 
 def test_disabled_controls_are_unconfirmed(page):
-    page.set_content(SIDEBAR.replace('id="autofill"', 'id="autofill" disabled'))
+    page.set_content(
+        SIDEBAR.replace('id="autofill"', 'id="autofill" disabled'),
+    )
     result = simplify.autofill_page(page, initialization_timeout=0)
     assert result.status == "unconfirmed"
     assert not result.activated and not result.ready
@@ -186,12 +199,17 @@ def test_page_change_before_action(monkeypatch):
     inspect.assert_not_called()
 
 
-@pytest.mark.parametrize("wrap", [
-    lambda value: value,
-    lambda value: {"structuredContent": value},
-    lambda value: {"structured_content": value},
-    lambda value: [{"type": "text", "text": simplify.json.dumps(value)}],
-])
+@pytest.mark.parametrize(
+    "wrap",
+    [
+        lambda value: value,
+        lambda value: {"structuredContent": value},
+        lambda value: {"structured_content": value},
+        lambda value: [
+            {"type": "text", "text": simplify.json.dumps(value)},
+        ],
+    ],
+)
 def test_format_outcome(wrap):
     result = {
         "status": "ready",
@@ -201,7 +219,10 @@ def test_format_outcome(wrap):
     }
     assert (
         simplify.format_outcome(wrap(result))
-        == "SIMPLIFY:READY - continue_enabled; activation_attempted=True; click_completed=unknown; ready=True"
+        == (
+            'SIMPLIFY:READY - continue_enabled; activation_attempted=True; '
+            'click_completed=unknown; ready=True'
+        )
     )
 
 
@@ -223,7 +244,9 @@ def test_click_timeout_is_unconfirmed(monkeypatch):
     page = Mock(url="https://example.com/apply")
     page.is_closed.return_value = False
     button = Mock()
-    button.click.side_effect = TimeoutError("private URL and browser call log")
+    button.click.side_effect = TimeoutError(
+        "private URL and browser call log",
+    )
     monkeypatch.setattr(
         simplify, "inspect_controls",
         Mock(return_value=simplify.Controls(autofill=button)),
@@ -235,7 +258,10 @@ def test_click_timeout_is_unconfirmed(monkeypatch):
         and not result.click_completed
         and not result.ready
     )
-    assert result.reason == "activation_error" and result.stage == "click"
+    assert (
+        result.reason == "activation_error"
+        and result.stage == "click"
+    )
     assert result.error_type == "timeout"
     button.click.assert_called_once()
     assert "private" not in simplify.format_outcome(result.to_dict())
@@ -272,7 +298,10 @@ def test_pre_activation_error_is_failed(monkeypatch):
         Mock(side_effect=Error("Element is detached")),
     )
     result = simplify.autofill_page(page, initialization_timeout=0)
-    assert result.status == "failed" and not result.activation_attempted
+    assert (
+        result.status == "failed"
+        and not result.activation_attempted
+    )
     assert (
         result.stage == "detect_controls"
         and result.error_type == "element_detached"
@@ -288,16 +317,32 @@ def _mock_cdp(monkeypatch, urls):
     browser = Mock(contexts=[Mock(pages=pages)])
     client = MagicMock()
     client.__enter__.return_value.chromium.connect_over_cdp.return_value = browser
-    monkeypatch.setattr(simplify, "sync_playwright", Mock(return_value=client))
+    monkeypatch.setattr(
+        simplify, "sync_playwright",
+        Mock(return_value=client),
+    )
 
     return client
 
 
-@pytest.mark.parametrize("urls, reason, exact, same_path", [
-    (["https://example.com/apply?utm_source=test"], "target_not_found", 0, 1),
-    (["https://example.com/apply"] * 2, "multiple_matching_targets", 2, 2),
-    (["https://example.com/another-job"], "target_not_found", 0, 0),
-])
+@pytest.mark.parametrize(
+    "urls, reason, exact, same_path",
+    [
+        (
+            ["https://example.com/apply?utm_source=test"],
+            "target_not_found", 0, 1,
+        ),
+        (
+            ["https://example.com/apply"] * 2,
+            "multiple_matching_targets",
+            2, 2,
+        ),
+        (
+            ["https://example.com/another-job"],
+            "target_not_found", 0, 0,
+        ),
+    ],
+)
 def test_target_diagnostics_do_not_change_selection(
     monkeypatch,
     urls,
@@ -308,8 +353,14 @@ def test_target_diagnostics_do_not_change_selection(
     _mock_cdp(monkeypatch, urls)
     autofill = Mock()
     monkeypatch.setattr(simplify, "autofill_page", autofill)
-    result = simplify.simplify_autofill(9222, "https://example.com/apply")
-    assert result["status"] == "ambiguous" and result["reason"] == reason
+    result = simplify.simplify_autofill(
+        9222,
+        "https://example.com/apply",
+    )
+    assert (
+        result["status"] == "ambiguous"
+        and result["reason"] == reason
+    )
     assert result["stage"] == "resolve_target"
     assert result["open_pages"] == len(urls)
     assert (
@@ -324,31 +375,49 @@ def test_target_diagnostics_do_not_change_selection(
 def test_connect_error_has_specific_stage(monkeypatch):
     client = _mock_cdp(monkeypatch, [])
     client.__enter__.return_value.chromium.connect_over_cdp.side_effect = TimeoutError("private URL")
-    result = simplify.simplify_autofill(9222, "https://example.com/apply")
+    result = simplify.simplify_autofill(
+        9222,
+        "https://example.com/apply",
+    )
     assert (
         result["status"] == "failed"
         and result["reason"] == "cdp_connection_error"
     )
-    assert result["stage"] == "connect" and result["error_type"] == "timeout"
+    assert (
+        result["stage"] == "connect"
+        and result["error_type"] == "timeout"
+    )
     assert result["connect_ms"] >= 0
 
 
 def test_disconnect_error_preserves_confirmed_readiness(monkeypatch):
     client = _mock_cdp(monkeypatch, ["https://example.com/apply"])
     client.__exit__.side_effect = Error("Target has been closed")
-    monkeypatch.setattr(simplify, "autofill_page", Mock(return_value=simplify.AutofillResult(
-        "ready",
-        ready=True,
-        activated=True,
-        click_completed=True,
-        reason="continue_enabled",
-        stage="poll_readiness",
-    )))
-    result = simplify.simplify_autofill(9222, "https://example.com/apply")
+    monkeypatch.setattr(
+        simplify, "autofill_page",
+        Mock(return_value=simplify.AutofillResult(
+            "ready",
+            ready=True,
+            activated=True,
+            click_completed=True,
+            reason="continue_enabled",
+            stage="poll_readiness",
+        )),
+    )
+    result = simplify.simplify_autofill(
+        9222,
+        "https://example.com/apply",
+    )
     assert result["status"] == "ready" and result["ready"]
-    assert result["activation_attempted"] and result["click_completed"]
+    assert (
+        result["activation_attempted"]
+        and result["click_completed"]
+    )
     assert result["cleanup_error"] == "target_closed"
-    assert "cleanup_error=target_closed" in simplify.format_outcome(result)
+    assert (
+        "cleanup_error=target_closed"
+        in simplify.format_outcome(result)
+    )
 
 
 def test_format_outcome_rejects_untrusted_diagnostics():

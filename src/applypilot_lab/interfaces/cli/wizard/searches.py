@@ -2,12 +2,18 @@
 from __future__ import annotations
 
 import yaml
+from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
-from applypilot_lab.runtime.config import CONFIG_DIR, SEARCH_CONFIG_PATH
-from applypilot_lab.runtime.config.schemas import ATS_SOURCES, JOBSPY_SOURCES, SearchConfig, validate_config
+
 from applypilot_lab.interfaces.cli.wizard.applicant import _ask_csv, _ask_nonempty
-from rich.console import Console
+from applypilot_lab.runtime.config import CONFIG_DIR, SEARCH_CONFIG_PATH
+from applypilot_lab.runtime.config.schemas import (
+    ATS_SOURCES,
+    JOBSPY_SOURCES,
+    SearchConfig,
+    validate_config,
+)
 
 console = Console()
 
@@ -38,7 +44,10 @@ def _setup_searches(profile: dict) -> None:
 
     roles = _ask_csv(
         "Target job titles (comma-separated)",
-        default=profile["experience"]["target_role"] or "Software Engineer",
+        default=(
+            profile["experience"]["target_role"]
+            or "Software Engineer"
+        ),
     )
     sites = _ask_csv(
         "JobSpy discovery sites (comma-separated, or none)",
@@ -64,14 +73,18 @@ def _setup_searches(profile: dict) -> None:
         "locations": [
             {"location": location, "remote": False}
         ],
-        "location_accept": [location.split(",")[0].strip() or location],
+        "location_accept": [
+            location.split(",")[0].strip() or location,
+        ],
         "location_reject_non_remote": [],
         "sites": sites,
         "ats_sources": ats_sources,
         "include_remote": remote,
         "ats_remote_countries": [country] if remote else [],
         "location": {
-            "accept_patterns": [location.split(",")[0].strip() or location],
+            "accept_patterns": [
+                location.split(",")[0].strip() or location,
+            ],
         },
     })
 
@@ -110,7 +123,10 @@ def _setup_searches(profile: dict) -> None:
         "Assign zero desirability to explicitly incompatible positions."
     )
 
-    validate_config(search_config, SearchConfig, str(SEARCH_CONFIG_PATH))
+    validate_config(
+        search_config, SearchConfig,
+        str(SEARCH_CONFIG_PATH),
+    )
     SEARCH_CONFIG_PATH.write_text(
         yaml.safe_dump(
             search_config,
@@ -120,4 +136,6 @@ def _setup_searches(profile: dict) -> None:
         encoding="utf-8",
     )
 
-    console.print(f"[green]Search config saved to {SEARCH_CONFIG_PATH}[/green]")
+    console.print(
+        f"[green]Search config saved to {SEARCH_CONFIG_PATH}[/green]",
+    )

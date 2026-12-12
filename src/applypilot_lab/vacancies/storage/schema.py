@@ -2,8 +2,10 @@
 
 import sqlite3
 from pathlib import Path
+
 from applypilot_lab.runtime.config import DB_PATH
 from applypilot_lab.vacancies.storage.connection import get_connection
+
 
 def init_db(db_path: Path | str | None = None) -> sqlite3.Connection:
     """Create the full jobs table with all columns from every pipeline stage.
@@ -87,7 +89,10 @@ def init_db(db_path: Path | str | None = None) -> sqlite3.Connection:
     ensure_columns(conn)
     from applypilot_lab.vacancies.discovery.ats.freshness import init_board_health
     init_board_health(conn)
-    from applypilot_lab.vacancies.canonical import init_canonical_schema, refresh_canonical_jobs
+    from applypilot_lab.vacancies.canonical import (
+        init_canonical_schema,
+        refresh_canonical_jobs,
+    )
     init_canonical_schema(conn)
     conn.commit()
     refresh_canonical_jobs(conn)
@@ -149,7 +154,9 @@ _ALL_COLUMNS: dict[str, str] = {
 }
 
 
-def ensure_columns(conn: sqlite3.Connection | None = None) -> list[str]:
+def ensure_columns(
+    conn: sqlite3.Connection | None = None,
+) -> list[str]:
     """Add any missing columns to the jobs table (forward migration).
 
     Reads the current table schema via PRAGMA table_info and compares against

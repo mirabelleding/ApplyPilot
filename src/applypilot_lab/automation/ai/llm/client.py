@@ -2,6 +2,7 @@
 
 import logging
 import time
+
 import httpx
 
 log = logging.getLogger(__name__)
@@ -31,7 +32,12 @@ class LLMClient:
     for the lifetime of the process.
     """
 
-    def __init__(self, base_url: str, model: str, api_key: str) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        api_key: str,
+    ) -> None:
         self.base_url = base_url
         self.model = model
         self.api_key = api_key
@@ -67,11 +73,17 @@ class LLMClient:
                 system_parts.append({"text": text})
 
             elif role == "user":
-                contents.append({"role": "user", "parts": [{"text": text}]})
+                contents.append({
+                    "role": "user",
+                    "parts": [{"text": text}],
+                })
 
             elif role == "assistant":
                 # Gemini uses "model" instead of "assistant"
-                contents.append({"role": "model", "parts": [{"text": text}]})
+                contents.append({
+                    "role": "model",
+                    "parts": [{"text": text}],
+                })
 
         payload: dict = {
             "contents": contents,
@@ -169,7 +181,9 @@ class LLMClient:
                         messages, temperature, max_tokens,
                     )
 
-                return self._chat_compat(messages, temperature, max_tokens)
+                return self._chat_compat(
+                    messages, temperature, max_tokens,
+                )
 
             except _GeminiCompatForbidden:
                 # Model not available on OpenAI-compat layer — switch to native.
@@ -185,6 +199,7 @@ class LLMClient:
                     return self._chat_native_gemini(
                         messages, temperature, max_tokens,
                     )
+
                 except httpx.HTTPStatusError as native_exc:
                     raise RuntimeError(
                         f"Both Gemini endpoints failed. Compat: 403 Forbidden. "
@@ -208,17 +223,26 @@ class LLMClient:
                     if retry_after:
                         try:
                             wait = float(retry_after)
+
                         except (ValueError, TypeError):
-                            wait = _RATE_LIMIT_BASE_WAIT * (2 ** attempt)
+                            wait = (
+                                _RATE_LIMIT_BASE_WAIT
+                                * (2 ** attempt)
+                            )
 
                     else:
-                        wait = min(_RATE_LIMIT_BASE_WAIT * (2 ** attempt), 60)
+                        wait = min(
+                            _RATE_LIMIT_BASE_WAIT * (2 ** attempt),
+                            60,
+                        )
 
                     log.warning(
                         "LLM rate limited (HTTP %s). Waiting %ds before retry %d/%d. "
                         "Tip: Gemini free tier = 15 RPM. Consider a paid account "
                         "or switching to a local model.",
-                        resp.status_code, wait, attempt + 1, _MAX_RETRIES,
+                        resp.status_code, wait,
+                        attempt + 1,
+                        _MAX_RETRIES,
                     )
                     time.sleep(wait)
                     continue
@@ -226,10 +250,15 @@ class LLMClient:
 
             except httpx.TimeoutException:
                 if attempt < _MAX_RETRIES - 1:
-                    wait = min(_RATE_LIMIT_BASE_WAIT * (2 ** attempt), 60)
+                    wait = min(
+                        _RATE_LIMIT_BASE_WAIT * (2 ** attempt),
+                        60,
+                    )
                     log.warning(
                         "LLM request timed out, retrying in %ds (attempt %d/%d)",
-                        wait, attempt + 1, _MAX_RETRIES,
+                        wait,
+                        attempt + 1,
+                        _MAX_RETRIES,
                     )
                     time.sleep(wait)
                     continue
@@ -240,7 +269,10 @@ class LLMClient:
     def ask(self, prompt: str, **kwargs) -> str:
         """Convenience: single user prompt -> assistant response."""
 
-        return self.chat([{"role": "user", "content": prompt}], **kwargs)
+        return self.chat(
+            [{"role": "user", "content": prompt}],
+            **kwargs,
+        )
 
     def close(self) -> None:
         self._client.close()

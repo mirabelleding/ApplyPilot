@@ -1,33 +1,37 @@
 """Session."""
 
-import logging
 import json
+import logging
 import os
 import platform
 import re
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from applypilot_lab.runtime import config
-from applypilot_lab.runtime.infrastructure import telemetry
-from dataclasses import dataclass
-from applypilot_lab.automation.ai.agents.backends import AgentBackend
-from applypilot_lab.automation.apply.execution.stream import SessionStream
-from applypilot_lab.automation.ai.agents.backends import get_agent_backend
-from applypilot_lab.automation.apply.prompt import builder as prompt_mod
-from applypilot_lab.runtime.infrastructure.processes import _kill_process_tree
+
+from applypilot_lab.automation.ai.agents.backends import AgentBackend, get_agent_backend
+from applypilot_lab.automation.ai.agents.commands import _build_agent_command
+from applypilot_lab.automation.ai.agents.mcp import _make_mcp_config
 from applypilot_lab.automation.apply.execution.chrome import reset_worker_dir
 from applypilot_lab.automation.apply.execution.control import RunControl
-from applypilot_lab.interfaces.ui.application import ApplicationDashboard
-
-
-from applypilot_lab.automation.learning.memory import record_agent_reflection
-from applypilot_lab.runtime.infrastructure.security import known_secrets, private_directory, private_write_text, redact_secrets, redacted_log
-from applypilot_lab.automation.ai.agents.mcp import _make_mcp_config
-from applypilot_lab.automation.ai.agents.commands import _build_agent_command
 from applypilot_lab.automation.apply.execution.diagnostics import archive_review
+from applypilot_lab.automation.apply.execution.stream import SessionStream
+from applypilot_lab.automation.apply.prompt import builder as prompt_mod
+from applypilot_lab.automation.learning.memory import record_agent_reflection
+from applypilot_lab.interfaces.ui.application import ApplicationDashboard
+from applypilot_lab.runtime import config
+from applypilot_lab.runtime.infrastructure import telemetry
+from applypilot_lab.runtime.infrastructure.processes import _kill_process_tree
+from applypilot_lab.runtime.infrastructure.security import (
+    known_secrets,
+    private_directory,
+    private_write_text,
+    redact_secrets,
+    redacted_log,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -250,7 +254,9 @@ def _prepare_session(job, port, worker_id, model, dry_run, save_page, log_dir, a
     )
 
     backend = get_agent_backend(agent, model=model)
-    from applypilot_lab.automation.integrations.recruitment_mail import build_mail_context
+    from applypilot_lab.automation.integrations.recruitment_mail import (
+        build_mail_context,
+    )
     mail_context = build_mail_context(job)
 
     mcp_config_path = config.APP_DIR / f".mcp-apply-{worker_id}.json"

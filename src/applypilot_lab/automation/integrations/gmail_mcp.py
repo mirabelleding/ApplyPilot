@@ -12,7 +12,11 @@ from email.parser import BytesParser
 
 from mcp.server import MCPServer
 
-from applypilot_lab.automation.integrations.gmail import GmailAuthorizationRequired, GmailMailboxMismatch, get_gmail_service
+from applypilot_lab.automation.integrations.gmail import (
+    GmailAuthorizationRequired,
+    GmailMailboxMismatch,
+    get_gmail_service,
+)
 from applypilot_lab.automation.integrations.recruitment_mail import poll_mailbox
 
 _HEADERS = ("From", "To", "Subject", "Date")
@@ -21,6 +25,7 @@ _MAX_BODY_CHARS = 50_000
 
 def mailbox_status() -> dict:
     """Check the authorized recruitment mailbox."""
+
     try:
         service = get_gmail_service()
         profile = service.users().getProfile(userId="me").execute()
@@ -30,14 +35,20 @@ def mailbox_status() -> dict:
             "authenticated": True,
             "email": profile["emailAddress"],
         }
+
     except GmailAuthorizationRequired:
-        return {"status": "gmail_auth_required", "authenticated": False}
+        return {
+            "status": "gmail_auth_required",
+            "authenticated": False,
+        }
+
     except GmailMailboxMismatch:
         return {
             "status": "gmail_unavailable",
             "authenticated": False,
             "reason": "mailbox_mismatch",
         }
+
     except Exception:
         return {"status": "gmail_unavailable", "authenticated": False}
 
@@ -48,17 +59,28 @@ def check_recruitment_email() -> dict:
     No message bodies, subjects, codes, or URLs are returned. The applicant
     must complete any verification challenge themselves.
     """
+
     try:
-        context = json.loads(os.environ.get("APPLYPILOT_MAIL_CONTEXT", ""))
+        context = json.loads(
+            os.environ.get("APPLYPILOT_MAIL_CONTEXT", ""),
+        )
         scope, started_at = context["scope"], float(context["started_at"])
 
         if (
             not isinstance(scope, dict)
-            or not {"provider", "tenant", "host", "key"} <= scope.keys()
+            or not (
+                {"provider", "tenant", "host", "key"}
+                <= scope.keys()
+            )
         ):
             raise ValueError("Missing scope")
+
     except (ValueError, KeyError, TypeError):
-        return {"status": "ambiguous_verification", "matching_messages": 0}
+        return {
+            "status": "ambiguous_verification",
+            "matching_messages": 0,
+        }
+
     try:
         service = get_gmail_service()
         mailbox = (
@@ -69,14 +91,20 @@ def check_recruitment_email() -> dict:
         )["emailAddress"]
 
         return poll_mailbox(service, scope, mailbox, started_at)
+
     except GmailAuthorizationRequired:
-        return {"status": "gmail_auth_required", "matching_messages": 0}
+        return {
+            "status": "gmail_auth_required",
+            "matching_messages": 0,
+        }
+
     except GmailMailboxMismatch:
         return {
             "status": "gmail_unavailable",
             "matching_messages": 0,
             "reason": "mailbox_mismatch",
         }
+
     except Exception:
         return {"status": "gmail_unavailable", "matching_messages": 0}
 
@@ -123,7 +151,9 @@ def check_test_email() -> dict:
 
 def _require_correspondence_context() -> None:
     if "APPLYPILOT_MAIL_CONTEXT" in os.environ:
-        raise RuntimeError("The correspondence reader is not an application-agent tool.")
+        raise RuntimeError(
+            "The correspondence reader is not an application-agent tool.",
+        )
 
 
 def _mail_service():
@@ -135,7 +165,9 @@ def _mail_service():
 def _decode_message(raw: str) -> dict:
     """Decode a MIME message without opening links or returning attachments."""
     encoded = raw.encode("ascii")
-    decoded = base64.urlsafe_b64decode(encoded + b"=" * (-len(encoded) % 4))
+    decoded = base64.urlsafe_b64decode(
+        encoded + b"=" * (-len(encoded) % 4),
+    )
     message = BytesParser(policy=policy.default).parsebytes(decoded)
     result = {
         "headers": {
@@ -185,7 +217,10 @@ def search_emails(
         ).execute()
         headers = {
             header["name"].lower(): header["value"]
-            for header in message.get("payload", {}).get("headers", [])
+            for header in message.get("payload", {}).get(
+                "headers",
+                [],
+            )
         }
         results.append({
             "id": item["id"],
@@ -239,9 +274,12 @@ def build_server(*, correspondence: bool = False) -> MCPServer:
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="ApplyPilot read-only Gmail MCP")
+    parser = argparse.ArgumentParser(
+        description="ApplyPilot read-only Gmail MCP",
+    )
     parser.add_argument(
-        "--correspondence", action="store_true",
+        "--correspondence",
+        action="store_true",
         help="Enable full-message reading for a user-supervised client only.",
     )
     args = parser.parse_args(argv)

@@ -27,7 +27,12 @@ def _raw_message() -> str:
         subtype="octet-stream",
     )
 
-    return base64.urlsafe_b64encode(message.as_bytes()).decode().rstrip("=")
+    return (
+        base64
+        .urlsafe_b64encode(message.as_bytes())
+        .decode()
+        .rstrip("=")
+    )
 
 
 def test_decode_multipart_message():
@@ -74,7 +79,10 @@ def test_search_emails(monkeypatch):
     }
     monkeypatch.setattr(reader, "get_gmail_service", lambda: service)
     result = reader.search_emails("subject:interview", limit=5)
-    assert result["messages"][0]["headers"]["subject"] == "Interview invitation"
+    assert (
+        result["messages"][0]["headers"]["subject"]
+        == "Interview invitation"
+    )
     assert result["next_page_token"] == "next"
     messages.list.assert_called_once_with(
         userId="me",
@@ -85,36 +93,73 @@ def test_search_emails(monkeypatch):
 
 def test_application_context_rejected(monkeypatch):
     monkeypatch.setenv("APPLYPILOT_MAIL_CONTEXT", "{}")
-    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+    with pytest.raises(
+        RuntimeError,
+        match="not an application-agent tool",
+    ):
         reader._mail_service()
 
 
 @pytest.mark.parametrize("context", ["", "{}", "invalid"])
-def test_correspondence_mode_rejects_application_context(monkeypatch, context):
+def test_correspondence_mode_rejects_application_context(
+    monkeypatch,
+    context,
+):
     monkeypatch.setenv("APPLYPILOT_MAIL_CONTEXT", context)
 
-    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+    with pytest.raises(
+        RuntimeError,
+        match="not an application-agent tool",
+    ):
         reader.build_server(correspondence=True)
 
-    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+    with pytest.raises(
+        RuntimeError,
+        match="not an application-agent tool",
+    ):
         reader.read_email("message-1")
 
-    with pytest.raises(RuntimeError, match="not an application-agent tool"):
+    with pytest.raises(
+        RuntimeError,
+        match="not an application-agent tool",
+    ):
         reader.search_emails("subject:interview")
 
 
-@pytest.mark.parametrize("correspondence, expected", [
-    (False, {"mailbox_status", "check_test_email", "check_recruitment_email"}),
-    (
-        True,
-        {"mailbox_status", "check_test_email", "search_emails", "read_email"},
-    ),
-])
-def test_mode_specific_tool_registration(monkeypatch, correspondence, expected):
+@pytest.mark.parametrize(
+    "correspondence, expected",
+    [
+        (
+            False,
+            {
+                "mailbox_status",
+                "check_test_email",
+                "check_recruitment_email",
+            },
+        ),
+        (
+            True,
+            {
+                "mailbox_status",
+                "check_test_email",
+                "search_emails",
+                "read_email",
+            },
+        ),
+    ],
+)
+def test_mode_specific_tool_registration(
+    monkeypatch,
+    correspondence,
+    expected,
+):
     monkeypatch.delenv("APPLYPILOT_MAIL_CONTEXT", raising=False)
     server = Mock()
     monkeypatch.setattr(reader, "MCPServer", lambda _: server)
-    assert reader.build_server(correspondence=correspondence) is server
+    assert (
+        reader.build_server(correspondence=correspondence)
+        is server
+    )
     registered = {
         call.args[0].__name__
         for call in server.tool.return_value.call_args_list
@@ -133,6 +178,10 @@ def test_default_mode_with_empty_application_context(monkeypatch):
     }
     assert (
         registered
-        == {"mailbox_status", "check_test_email", "check_recruitment_email"}
+        == {
+            "mailbox_status",
+            "check_test_email",
+            "check_recruitment_email",
+        }
     )
     server.run.assert_called_once_with(transport="stdio")

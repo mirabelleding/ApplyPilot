@@ -43,9 +43,13 @@ def doctor(
     if PROFILE_PATH.exists():
         from applypilot_lab.runtime.config import load_profile
         from applypilot_lab.runtime.config.schemas import ConfigError
+
         try:
             load_profile()
-            results.append(("profile.json", ok_mark, str(PROFILE_PATH)))
+            results.append(
+                ("profile.json", ok_mark, str(PROFILE_PATH)),
+            )
+
         except ConfigError as exc:
             results.append(("profile.json", invalid_mark, str(exc)))
 
@@ -84,9 +88,13 @@ def doctor(
     if SEARCH_CONFIG_PATH.exists():
         from applypilot_lab.runtime.config import load_search_config
         from applypilot_lab.runtime.config.schemas import ConfigError
+
         try:
             load_search_config()
-            results.append(("searches.yaml", ok_mark, str(SEARCH_CONFIG_PATH)))
+            results.append(
+                ("searches.yaml", ok_mark, str(SEARCH_CONFIG_PATH)),
+            )
+
         except ConfigError as exc:
             results.append(("searches.yaml", invalid_mark, str(exc)))
 
@@ -97,11 +105,20 @@ def doctor(
         ))
 
     from applypilot_lab.runtime.config import DEFAULTS
-    from applypilot_lab.runtime.config.schemas import ConfigError, ExecutionSettings, validate_config
+    from applypilot_lab.runtime.config.schemas import (
+        ConfigError,
+        ExecutionSettings,
+        validate_config,
+    )
     from applypilot_lab.vacancies.discovery.ats.crawler import load_employers
+
     try:
-        validate_config(DEFAULTS, ExecutionSettings, "execution defaults")
+        validate_config(
+            DEFAULTS, ExecutionSettings,
+            "execution defaults",
+        )
         results.append(("Execution defaults", ok_mark, "Validated"))
+
     except ConfigError as exc:
         results.append(("Execution defaults", fail_mark, str(exc)))
 
@@ -113,8 +130,11 @@ def doctor(
                 ok_mark,
                 f"{count} enabled boards",
             ))
+
         except ConfigError as exc:
-            results.append((f"{provider} registry", fail_mark, str(exc)))
+            results.append(
+                (f"{provider} registry", fail_mark, str(exc)),
+            )
 
     # jobspy (discovery dep installed separately)
     try:
@@ -123,9 +143,13 @@ def doctor(
             "python-jobspy", ok_mark,
             "Job board scraping available",
         ))
+
     except ImportError:
-        results.append(("python-jobspy", warn_mark,
-                        "pip install --no-deps python-jobspy && pip install pydantic tls-client requests markdownify regex"))
+        results.append((
+            "python-jobspy", warn_mark,
+            'pip install --no-deps python-jobspy && pip install pydantic tls-client '
+            'requests markdownify regex',
+        ))
 
     # --- Tier 2 checks ---
     import os
@@ -168,13 +192,18 @@ def doctor(
             results.append(("Codex login", fail_mark, detail))
 
     else:
-        results.append(("LLM provider", fail_mark,
-                        "Set LLM_PROVIDER in ~/.applypilot/settings/.env (run 'applypilot init')"))
+        results.append((
+            "LLM provider", fail_mark,
+            "Set LLM_PROVIDER in ~/.applypilot/settings/.env (run 'applypilot init')",
+        ))
 
     # --- Tier 3 checks ---
     import os
 
-    if os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower() == "true":
+    if (
+        os.getenv("APPLYPILOT_GMAIL_ENABLED", "false").lower()
+        == "true"
+    ):
         try:
             from applypilot_lab.automation.integrations.gmail_mcp import mailbox_status
             info = mailbox_status()
@@ -184,13 +213,17 @@ def doctor(
                 ok_mark if status == "ok" else warn_mark,
                 status,
             ))
+
         except ImportError:
             results.append((
                 "Gmail dependencies", fail_mark,
                 "Install with pip install -e '.[gmail]'",
             ))
+
         except Exception:
-            results.append(("Gmail mailbox", warn_mark, "gmail_unavailable"))
+            results.append(
+                ("Gmail mailbox", warn_mark, "gmail_unavailable"),
+            )
 
     else:
         results.append(("Gmail integration", warn_mark, "Disabled"))
@@ -226,16 +259,21 @@ def doctor(
             results.append(("Claude Code CLI", ok_mark, claude_bin))
 
         else:
-            results.append(("Claude Code CLI", fail_mark,
-                            "Install from https://claude.ai/code (needed for auto-apply)"))
+            results.append((
+                "Claude Code CLI", fail_mark,
+                "Install from https://claude.ai/code (needed for auto-apply)",
+            ))
 
     # Chrome
     try:
         chrome_path = get_chrome_path()
         results.append(("Chrome/Chromium", ok_mark, chrome_path))
+
     except FileNotFoundError:
-        results.append(("Chrome/Chromium", fail_mark,
-                        "Install Chrome or set CHROME_PATH env var (needed for auto-apply)"))
+        results.append((
+            "Chrome/Chromium", fail_mark,
+            "Install Chrome or set CHROME_PATH env var (needed for auto-apply)",
+        ))
 
     # Node.js / npx (for Playwright MCP)
     npx_bin = shutil.which("npx")
@@ -244,8 +282,10 @@ def doctor(
         results.append(("Node.js (npx)", ok_mark, npx_bin))
 
     else:
-        results.append(("Node.js (npx)", fail_mark,
-                        "Install Node.js 18+ from nodejs.org (needed for auto-apply)"))
+        results.append((
+            "Node.js (npx)", fail_mark,
+            "Install Node.js 18+ from nodejs.org (needed for auto-apply)",
+        ))
 
     # CapSolver (optional)
     capsolver = os.environ.get("CAPSOLVER_API_KEY")
@@ -257,27 +297,39 @@ def doctor(
         ))
 
     else:
-        results.append(("CapSolver API key", "[dim]optional[/dim]",
-                        "Set CAPSOLVER_API_KEY in .env for CAPTCHA solving"))
+        results.append((
+            "CapSolver API key",
+            "[dim]optional[/dim]",
+            "Set CAPSOLVER_API_KEY in .env for CAPTCHA solving",
+        ))
 
     if check_boards:
         from importlib import import_module
 
-        from applypilot_lab.vacancies.discovery.ats.crawler import check_boards as probe_boards
+        from applypilot_lab.vacancies.discovery.ats.crawler import (
+            check_boards as probe_boards,
+        )
 
         for provider in ("greenhouse", "lever", "ashby"):
             try:
-                fetch = import_module(f"applypilot_lab.vacancies.discovery.ats.{provider}").fetch_board
+                fetch = import_module(
+                    f"applypilot_lab.vacancies.discovery.ats.{provider}",
+                ).fetch_board
 
                 for board in probe_boards(provider, fetch):
-                    results.append((f"{provider}/{board['board']}",
-                                    warn_mark if board["error"] else ok_mark,
-                                    (
-                                        board["error"]
-                                        or f"{board['postings']} postings"
-                                    )))
+                    results.append((
+                        f"{provider}/{board['board']}",
+                        warn_mark if board["error"] else ok_mark,
+                        (
+                            board["error"]
+                            or f"{board['postings']} postings"
+                        ),
+                    ))
+
             except Exception as exc:
-                results.append((f"{provider} boards", warn_mark, str(exc)))
+                results.append(
+                    (f"{provider} boards", warn_mark, str(exc)),
+                )
 
     # --- Render results ---
     console.print()
@@ -294,13 +346,24 @@ def doctor(
     # Tier summary
     from applypilot_lab.runtime.config import TIER_LABELS, get_tier
     tier = get_tier()
-    console.print(f"[bold]Current tier: Tier {tier} — {TIER_LABELS[tier]}[/bold]")
+    console.print(
+        f"[bold]Current tier: Tier {tier} — {TIER_LABELS[tier]}[/bold]",
+    )
 
     if tier == 1:
-        console.print("[dim]  → Tier 2 unlocks: scoring, tailoring, cover letters (needs an LLM provider)[/dim]")
-        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI or Codex + Chrome + Node.js)[/dim]")
+        console.print(
+            '[dim]  → Tier 2 unlocks: scoring, tailoring, cover letters (needs an LLM '
+            'provider)[/dim]',
+        )
+        console.print(
+            '[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI or Codex + '
+            'Chrome + Node.js)[/dim]',
+        )
 
     elif tier == 2:
-        console.print("[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI or Codex + Chrome + Node.js)[/dim]")
+        console.print(
+            '[dim]  → Tier 3 unlocks: auto-apply (needs Claude Code CLI or Codex + '
+            'Chrome + Node.js)[/dim]',
+        )
 
     console.print()

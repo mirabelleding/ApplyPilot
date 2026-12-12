@@ -2,17 +2,42 @@
 
 import shutil
 from pathlib import Path
+
+from applypilot_lab.automation.apply.prompt.applicant import (
+    _build_consent_section,
+    _build_location_check,
+    _build_profile_summary,
+    _build_salary_section,
+)
+from applypilot_lab.automation.apply.prompt.policies import (
+    ANSWERING,
+    AUTHORIZATION,
+    FORM_COMPLETION_POLICY,
+    FORM_INTERACTION,
+    NATIVE_FORM_COMPLETION,
+    OUTCOMES,
+    SIMPLIFY_AUTOFILL,
+    _build_authentication,
+    _build_finalization,
+)
+from applypilot_lab.automation.learning.memory import (
+    load_agent_context,
+    load_applicant_knowledge,
+)
+from applypilot_lab.automation.learning.reflection import PROTOCOL
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.infrastructure.security import private_directory
-from applypilot_lab.automation.learning.memory import load_agent_context, load_applicant_knowledge
-from applypilot_lab.automation.learning.reflection import PROTOCOL
-from applypilot_lab.automation.apply.prompt.applicant import _build_consent_section, _build_location_check, _build_profile_summary, _build_salary_section
-from applypilot_lab.automation.apply.prompt.policies import ANSWERING, AUTHORIZATION, FORM_COMPLETION_POLICY, FORM_INTERACTION, NATIVE_FORM_COMPLETION, OUTCOMES, SIMPLIFY_AUTOFILL, _build_authentication, _build_finalization
 
-def build_prompt(job: dict, tailored_resume: str,
-                 cover_letter: str | None = None,
-                 save_page: bool = False, worker_dir: Path | None = None,
-                 dry_run: bool = False, profile: dict | None = None) -> str:
+
+def build_prompt(
+    job: dict,
+    tailored_resume: str,
+    cover_letter: str | None = None,
+    save_page: bool = False,
+    worker_dir: Path | None = None,
+    dry_run: bool = False,
+    profile: dict | None = None,
+) -> str:
     """Build the prompt and stage application-specific documents."""
     profile = config.load_profile() if profile is None else profile
     search_config = config.load_search_config()
@@ -20,7 +45,9 @@ def build_prompt(job: dict, tailored_resume: str,
     resume_path = job.get("tailored_resume_path")
 
     if not resume_path:
-        raise ValueError(f"No tailored resume for job: {job.get('title', 'unknown')}")
+        raise ValueError(
+            f"No tailored resume for job: {job.get('title', 'unknown')}",
+        )
 
     source = Path(resume_path).with_suffix(".pdf").resolve()
 
@@ -48,7 +75,10 @@ def build_prompt(job: dict, tailored_resume: str,
             cover_letter_text = text_source.read_text(encoding="utf-8")
 
         if pdf_source.is_file():
-            cover_letter_pdf = dest_dir / f"{name_slug}_Cover_Letter.pdf"
+            cover_letter_pdf = (
+                dest_dir
+                / f"{name_slug}_Cover_Letter.pdf"
+            )
 
             if pdf_source.resolve() != cover_letter_pdf.resolve():
                 shutil.copy(pdf_source, cover_letter_pdf)

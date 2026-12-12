@@ -3,6 +3,7 @@
 import os
 import shutil
 
+
 def _detect_provider() -> tuple[str, str, str, str]:
     """Return (provider, base_url, model, api_key) from environment variables.
 
@@ -23,11 +24,17 @@ def _detect_provider() -> tuple[str, str, str, str]:
                 "LLM_PROVIDER=codex is set, but the Codex CLI was not found on PATH."
             )
 
-        return ("codex", codex_bin, model_override or "gpt-5.4-mini", "")
+        return (
+            "codex", codex_bin,
+            model_override or "gpt-5.4-mini",
+            "",
+        )
 
     if provider == "gemini":
         if not gemini_key:
-            raise RuntimeError("LLM_PROVIDER=gemini is set, but GEMINI_API_KEY is missing.")
+            raise RuntimeError(
+                "LLM_PROVIDER=gemini is set, but GEMINI_API_KEY is missing.",
+            )
 
         return (
             "gemini",
@@ -38,7 +45,9 @@ def _detect_provider() -> tuple[str, str, str, str]:
 
     if provider == "openai":
         if not openai_key:
-            raise RuntimeError("LLM_PROVIDER=openai is set, but OPENAI_API_KEY is missing.")
+            raise RuntimeError(
+                "LLM_PROVIDER=openai is set, but OPENAI_API_KEY is missing.",
+            )
 
         return (
             "openai",
@@ -49,7 +58,9 @@ def _detect_provider() -> tuple[str, str, str, str]:
 
     if provider == "local":
         if not local_url:
-            raise RuntimeError("LLM_PROVIDER=local is set, but LLM_URL is missing.")
+            raise RuntimeError(
+                "LLM_PROVIDER=local is set, but LLM_URL is missing.",
+            )
 
         return (
             "local",
@@ -71,10 +82,16 @@ def provider_name() -> str:
     if configured in {"gemini", "openai", "local", "codex"}:
         return configured
 
-    if os.environ.get("GEMINI_API_KEY") and not os.environ.get("LLM_URL"):
+    if (
+        os.environ.get("GEMINI_API_KEY")
+        and not os.environ.get("LLM_URL")
+    ):
         return "gemini"
 
-    if os.environ.get("OPENAI_API_KEY") and not os.environ.get("LLM_URL"):
+    if (
+        os.environ.get("OPENAI_API_KEY")
+        and not os.environ.get("LLM_URL")
+    ):
         return "openai"
 
     if os.environ.get("LLM_URL"):

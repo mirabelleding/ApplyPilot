@@ -8,11 +8,11 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 
-from applypilot_lab.runtime import config
 from applypilot_lab.automation.ai.agents.backends import get_agent_backend
 from applypilot_lab.automation.ai.agents.usage import normalize_usage
-from applypilot_lab.vacancies.identity import canonical_job_identity
+from applypilot_lab.runtime import config
 from applypilot_lab.runtime.infrastructure.provenance import git_version
+from applypilot_lab.vacancies.identity import canonical_job_identity
 
 logger = logging.getLogger(__name__)
 
@@ -137,9 +137,14 @@ def initialize() -> None:
             view_sql = conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'run_usage'"
             ).fetchone()[0]
+
             if "datetime(r.started_at, 'localtime')" not in view_sql:
                 conn.execute("DROP VIEW run_usage")
-                conn.execute(_SCHEMA[_SCHEMA.index("CREATE VIEW IF NOT EXISTS run_usage AS"):])
+                conn.execute(
+                    _SCHEMA[_SCHEMA.index(
+                        "CREATE VIEW IF NOT EXISTS run_usage AS",
+                    ):],
+                )
 
 
 def _write(
@@ -147,6 +152,7 @@ def _write(
     parameters: tuple[object, ...] | dict[str, object] = (),
 ) -> int | None:
     """Commit immediately; instrumentation must never stop an application."""
+
     try:
         with closing(_connect()) as conn, conn:
             cursor = conn.execute(sql, parameters)
@@ -156,7 +162,10 @@ def _write(
     except (
         sqlite3.Error, OSError, ValueError, TypeError, OverflowError,
     ) as exc:
-        logger.warning("Telemetry write failed (%s)", type(exc).__name__)
+        logger.warning(
+            "Telemetry write failed (%s)",
+            type(exc).__name__,
+        )
 
         return None
 
@@ -170,6 +179,7 @@ def start_run(
     dry_run: bool,
 ) -> str | None:
     """Register a run using the existing log directory identifier."""
+
     try:
         initialize()
         backend = get_agent_backend(agent, model=model)
@@ -243,7 +253,11 @@ def start_attempt(
 
 
 def _count(value: object) -> int | None:
-    return value if type(value) is int and 0 <= value < 2**63 else None
+    return (
+        value
+        if type(value) is int and 0 <= value < 2**63
+        else None
+    )
 
 
 def _cost(value: object) -> float | None:
@@ -252,6 +266,7 @@ def _cost(value: object) -> float | None:
 
     try:
         cost = float(value)
+
     except OverflowError:
         return None
 
@@ -301,7 +316,10 @@ def record_usage_report(
     )
 
     if backend != "claude" and cache_read is not None:
-        cache_valid = input_tokens is not None and cache_read <= input_tokens
+        cache_valid = (
+            input_tokens is not None
+            and cache_read <= input_tokens
+        )
 
     cached = (
         _count(normalized.cached_input_tokens)

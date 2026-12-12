@@ -4,14 +4,22 @@ import os
 import stat
 
 import pytest
-
-from applypilot_lab.runtime.infrastructure.security import known_secrets, private_append, private_directory, private_write_text, redact_secrets, redacted_log
+from applypilot_lab.runtime.infrastructure.security import (
+    known_secrets,
+    private_append,
+    private_directory,
+    private_write_text,
+    redact_secrets,
+    redacted_log,
+)
 
 
 def test_secret_redaction(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "test-provider-key")
     password = 'p"a\\ss\nword'
-    secrets = known_secrets({"portal_credentials": {"password": password}})
+    secrets = known_secrets({
+        "portal_credentials": {"password": password},
+    })
     assert password in secrets and "test-provider-key" in secrets
     source = f"raw={password} encoded={json.dumps(password)} key=test-provider-key"
     result = redact_secrets(source, secrets)
@@ -19,7 +27,10 @@ def test_secret_redaction(monkeypatch):
     assert json.dumps(password)[1:-1] not in result
     assert "test-provider-key" not in result
     assert result.count("[REDACTED]") == 3
-    assert redact_secrets("unrelated message", ("",)) == "unrelated message"
+    assert (
+        redact_secrets("unrelated message", ("",))
+        == "unrelated message"
+    )
 
 
 def test_private_files_and_redacted_log(tmp_path):
@@ -36,14 +47,21 @@ def test_private_files_and_redacted_log(tmp_path):
         writer.flush()
     with private_append(log) as writer:
         writer.write("ordinary message\n")
-    assert log.read_text(encoding="utf-8") == "secret=[REDACTED]\nordinary message\n"
+    assert (
+        log.read_text(encoding="utf-8")
+        == "secret=[REDACTED]\nordinary message\n"
+    )
+
     if os.name == "posix":
         assert stat.S_IMODE(directory.stat().st_mode) == 0o700
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
         assert stat.S_IMODE(log.stat().st_mode) == 0o600
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX symlink semantics")
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX symlink semantics",
+)
 def test_diagnostic_paths_do_not_follow_symlinks(tmp_path):
     victim = tmp_path / "outside"
     victim.write_text("untouched", encoding="utf-8")

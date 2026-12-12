@@ -1,25 +1,39 @@
 """Crawler."""
 
-import logging
 import json
+import logging
 import sqlite3
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from urllib.parse import quote_plus
+
 import yaml
-from applypilot_lab.vacancies.storage.repository import store_jobs
+
+from applypilot_lab.automation.ai.llm.parsing import (
+    extract_scraping_json as extract_json,
+)
 from applypilot_lab.runtime import config
 from applypilot_lab.runtime.config import CONFIG_DIR
-from applypilot_lab.vacancies.storage.repository import get_stats
-from applypilot_lab.vacancies.storage.schema import init_db
 from applypilot_lab.vacancies.discovery.locations import remote_allowed
-from applypilot_lab.automation.ai.llm.parsing import extract_scraping_json as extract_json
 from applypilot_lab.vacancies.discovery.smartextract.cleaning import clean_page_html
-from applypilot_lab.vacancies.discovery.smartextract.extraction import execute_api_response, execute_css_selectors, execute_json_ld
-from applypilot_lab.vacancies.discovery.smartextract.intelligence import collect_page_intelligence, judge_api_responses
-from applypilot_lab.vacancies.discovery.smartextract.strategy import STRATEGY_PROMPT, ask_llm, format_strategy_briefing
+from applypilot_lab.vacancies.discovery.smartextract.extraction import (
+    execute_api_response,
+    execute_css_selectors,
+    execute_json_ld,
+)
+from applypilot_lab.vacancies.discovery.smartextract.intelligence import (
+    collect_page_intelligence,
+    judge_api_responses,
+)
+from applypilot_lab.vacancies.discovery.smartextract.strategy import (
+    STRATEGY_PROMPT,
+    ask_llm,
+    format_strategy_briefing,
+)
+from applypilot_lab.vacancies.storage.repository import get_stats, store_jobs
+from applypilot_lab.vacancies.storage.schema import init_db
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +42,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
     except Exception:
         pass
 
@@ -56,7 +71,10 @@ def _location_ok(
 
     if any(
         r in loc
-        for r in ("remote", "anywhere", "work from home", "wfh", "distributed")
+        for r in (
+            "remote", "anywhere", "work from home",
+            "wfh", "distributed",
+        )
     ):
         return True
 
@@ -119,18 +137,35 @@ def _store_jobs_filtered(
 
     if filtered:
         log.info("Filtered %d jobs (wrong location)", filtered)
+
     return store_jobs(conn, accepted, site, strategy, search_cfg)
 
 
 def _run_one_site(name: str, url: str) -> dict:
     from applypilot_lab.runtime.infrastructure.rate_limit import RateLimited
+
     try:
         return _extract_site(name, url)
+
     except RateLimited as exc:
-        return {"name": name, "status": "RATE_LIMITED", "error": str(exc)}
+        return {
+            "name": name,
+            "status": "RATE_LIMITED",
+            "error": str(exc),
+        }
+
     except Exception as exc:
-        log.warning("%s: extraction failed (%s)", name, type(exc).__name__)
-        return {"name": name, "status": "ERROR", "error": type(exc).__name__}
+        log.warning(
+            "%s: extraction failed (%s)",
+            name,
+            type(exc).__name__,
+        )
+
+        return {
+            "name": name,
+            "status": "ERROR",
+            "error": type(exc).__name__,
+        }
 
 
 def _extract_site(name: str, url: str) -> dict:
@@ -143,39 +178,61 @@ def _extract_site(name: str, url: str) -> dict:
     t0 = time.time()
     intel = collect_page_intelligence(url)
     collect_time = time.time() - t0
-    log.info("Done in %.1fs | JSON-LD: %d | API: %d | testids: %d | cards: %d",
-             collect_time, len(intel["json_ld"]), len(intel["api_responses"]),
-             len(intel["data_testids"]), len(intel["card_candidates"]))
+    log.info(
+        "Done in %.1fs | JSON-LD: %d | API: %d | testids: %d | cards: %d",
+        collect_time,
+        len(intel["json_ld"]),
+        len(intel["api_responses"]),
+        len(intel["data_testids"]),
+        len(intel["card_candidates"]),
+    )
 
     # Headful retry if page content is tiny
     full_html = intel.get("full_html", "")
     cleaned_check = clean_page_html(full_html) if full_html else ""
-    _captcha_signals = ["captcha", "are you a human", "verify you", "unusual requests",
-                        "access denied", "please verify", "bot detection"]
+    _captcha_signals = [
+        "captcha", "are you a human", "verify you",
+        "unusual requests",
+        "access denied", "please verify", "bot detection",
+    ]
     _is_captcha = (
         any(s in full_html.lower() for s in _captcha_signals)
         if full_html
         else False
     )
 
-    if len(cleaned_check) < 5000 and full_html and not _is_captcha and not intel.get("rate_limited"):
+    if (
+        len(cleaned_check) < 5000
+        and full_html
+        and not _is_captcha
+        and not intel.get("rate_limited")
+    ):
         log.info(
             "Cleaned HTML only %s chars -- retrying headful...",
             f"{len(cleaned_check):,}",
         )
         intel = collect_page_intelligence(url, headless=False)
         collect_time = time.time() - t0
-        log.info("Headful done in %.1fs | JSON-LD: %d | API: %d",
-                 collect_time, len(intel["json_ld"]), len(intel["api_responses"]))
+        log.info(
+            "Headful done in %.1fs | JSON-LD: %d | API: %d",
+            collect_time,
+            len(intel["json_ld"]),
+            len(intel["api_responses"]),
+        )
 
     elif _is_captcha:
-        log.warning("CAPTCHA/rate-limit detected -- skipping headful retry")
+        log.warning(
+            "CAPTCHA/rate-limit detected -- skipping headful retry",
+        )
 
     # Step 1.5: Judge filters API responses
     if intel["api_responses"]:
         log.info("[1.5] Judge filtering API responses...")
         intel["api_responses"] = judge_api_responses(intel["api_responses"])
-        log.info("Kept %d relevant responses", len(intel["api_responses"]))
+        log.info(
+            "Kept %d relevant responses",
+            len(intel["api_responses"]),
+        )
 
     # Step 2: Strategy selection
     briefing = format_strategy_briefing(intel)
@@ -185,8 +242,10 @@ def _extract_site(name: str, url: str) -> dict:
     )
 
     prompt = STRATEGY_PROMPT.format(briefing=briefing)
+
     try:
         raw, elapsed, meta = ask_llm(prompt)
+
     except Exception as e:
         log.error("LLM_ERROR: %s", e)
 
@@ -196,6 +255,7 @@ def _extract_site(name: str, url: str) -> dict:
 
     try:
         plan = extract_json(raw)
+
     except Exception as e:
         log.error("PARSE_ERROR: %s | raw: %s", e, raw[:500])
 
@@ -212,6 +272,7 @@ def _extract_site(name: str, url: str) -> dict:
 
     # Step 3: Execute
     log.info("[3] Executing %s...", strategy)
+
     try:
         if strategy == "json_ld":
             log.info(
@@ -228,13 +289,16 @@ def _extract_site(name: str, url: str) -> dict:
             jobs = execute_api_response(intel, plan)
 
         elif strategy == "css_selectors":
-            log.info("-> Phase 2: Generating selectors from card examples...")
+            log.info(
+                "-> Phase 2: Generating selectors from card examples...",
+            )
             selectors, jobs = execute_css_selectors(intel)
             plan["extraction"] = selectors
 
         else:
             log.warning("Unknown strategy: %s", strategy)
             jobs = []
+
     except Exception as e:
         log.error("EXECUTION_ERROR: %s", e)
 
@@ -262,8 +326,11 @@ def _extract_site(name: str, url: str) -> dict:
     urls = sum(1 for j in jobs if j.get("url"))
     salaries = sum(1 for j in jobs if j.get("salary"))
     descs = sum(1 for j in jobs if j.get("description"))
-    log.info("RESULT: %s -- %d jobs, %d titles, %d urls, %d salaries, %d descriptions",
-             status, total, titles, urls, salaries, descs)
+    log.info(
+        "RESULT: %s -- %d jobs, %d titles, %d urls, %d salaries, %d descriptions",
+        status, total, titles,
+        urls, salaries, descs,
+    )
 
     for j in jobs[:3]:
         log.info("  - %s | loc: %s | salary: %s",
@@ -365,8 +432,11 @@ def _run_all(
     """
     conn = init_db()
     pre_stats = get_stats(conn)
-    log.info("Database: %d jobs already stored, %d pending detail scrape",
-             pre_stats["total"], pre_stats["pending_detail"])
+    log.info(
+        "Database: %d jobs already stored, %d pending detail scrape",
+        pre_stats["total"],
+        pre_stats["pending_detail"],
+    )
 
     results: list[dict] = []
     total_new = 0
@@ -377,16 +447,21 @@ def _run_all(
         jobs = r.get("jobs", [])
 
         if jobs:
-            new, existing = _store_jobs_filtered(conn, jobs, target["name"],
-                                                  r.get("strategy", "?"),
-                                                  accept_locs, reject_locs)
+            new, existing = _store_jobs_filtered(
+                conn, jobs,
+                target["name"],
+                r.get("strategy", "?"),
+                accept_locs, reject_locs,
+            )
             total_new += new
             total_existing += existing
             log.info("DB: +%d new, %d already existed", new, existing)
 
     if workers > 1 and len(targets) > 1:
         # Parallel mode
-        with ThreadPoolExecutor(max_workers=min(workers, len(targets))) as pool:
+        with ThreadPoolExecutor(
+            max_workers=min(workers, len(targets)),
+        ) as pool:
             future_to_target = {
                 pool.submit(
                     _run_one_site, target["name"],
@@ -435,7 +510,10 @@ def _run_all(
         "total": len(results),
         "attempted": len(results),
         "errors": len(results) - passed,
-        "failed": sum(r["status"] not in ("PASS", "PARTIAL") for r in results),
+        "failed": sum(
+            r["status"] not in ("PASS", "PARTIAL")
+            for r in results
+        ),
     }
 
 
@@ -461,9 +539,16 @@ def run_smart_extract(
     targets = build_scrape_targets(sites=sites, search_cfg=search_cfg)
 
     if not targets:
-        log.warning("No scrape targets configured. Create config/sites.yaml and searches.yaml.")
+        log.warning(
+            "No scrape targets configured. Create config/sites.yaml and searches.yaml.",
+        )
 
-        return {"total_new": 0, "total_existing": 0, "passed": 0, "total": 0}
+        return {
+            "total_new": 0,
+            "total_existing": 0,
+            "passed": 0,
+            "total": 0,
+        }
 
     search_sites = sum(
         1
@@ -475,7 +560,14 @@ def run_smart_extract(
         for s in (sites or load_sites())
         if s.get("type") != "search"
     )
-    log.info("Sites: %d searchable, %d static | Total targets: %d (workers=%d)",
-             search_sites, static_sites, len(targets), workers)
+    log.info(
+        "Sites: %d searchable, %d static | Total targets: %d (workers=%d)",
+        search_sites, static_sites,
+        len(targets),
+        workers,
+    )
 
-    return _run_all(targets, accept_locs, reject_locs, workers=workers)
+    return _run_all(
+        targets, accept_locs, reject_locs,
+        workers=workers,
+    )
