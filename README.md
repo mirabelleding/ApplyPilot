@@ -6,10 +6,6 @@
 
 # ApplyPilot-Laboratoire
 
-An extended fork of [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot)
-exploring adaptive automation, with an emphasis on thoughtful engineering,
-execution quality, and user experience.
-
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue?style=flat-square)](https://www.python.org/downloads/)
 &nbsp;
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green?style=flat-square)](LICENSE)
@@ -18,23 +14,16 @@ execution quality, and user experience.
 </br>
 [![Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/ApplyPilot-Laboratoire/tests.yml?branch=mi77-lab&style=flat-square&label=Tests)](https://github.com/mirabelleding/ApplyPilot-Laboratoire/actions/workflows/tests.yml)
 
-## About This Fork ☕️
+An independently maintained fork of [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot), by MI77-LAB, exploring adaptive automation with an emphasis on thoughtful engineering, execution quality, and user experience.
 
-Built upon the original ApplyPilot with an emphasis on application
-success, execution efficiency, adaptability, and user experience.
+## About the Laboratoire ☕️
 
-Developed around the idea that autonomous systems should evolve through
-experience, reduce repetitive intervention, and accommodate individual
-preferences without introducing unnecessary complexity.
+Built upon the original ApplyPilot, the Laboratoire pursues an independent development direction centred on agent adaptability, execution reliability, computational efficiency, and human–agent interaction.
 
-**Key areas of development include:**
+Developed around the idea that autonomous systems should evolve through experience, reduce repetitive intervention, and accommodate individual preferences without introducing unnecessary complexity.
 
-- Expanded vacancy discovery, canonical deduplication, and availability tracking.
-- Persistent agent learning and interactive applicant knowledge resolution.
-- Shared recruitment account management across execution sessions.
-- Deterministic browser integrations and adaptive application workflows.
-- Execution observability, token economics, and persistent telemetry.
-- Structured configuration validation and customizable application policies.
+The Laboratoire explores the intersection of agentic software engineering, machine learning, and information retrieval, incorporating pretrained neural representations, semantic vector search, and deterministic computational methods. Rather than relying exclusively on generative intelligence, it emphasizes the deliberate selection of computational methodologies appropriate to the underlying problem, with particular attention to factual fidelity, reproducibility, and empirical performance.
+
 
 ## Installation
 
